@@ -44,7 +44,16 @@ namespace CookieClicker.Gameplay
             // 매 프레임 물어봐서, 웹에서 Esc로 마우스 잠금이 풀린 일을 다음 프레임까지 남겨 두지 않는다.
             bool back = WebPointerLock.BackPressed(exitAction.action);
             if (IsExploring && !ExitBlocked && back) Exit();
-            KeepCursorLocked();
+            if (ExploreInput.DragToLook) ShowCursorUnlessDragging();
+            else KeepCursorLocked();
+        }
+
+        /// <summary>웹: 커서는 늘 보이고, 우클릭으로 시점을 돌리는 동안만 숨긴다.</summary>
+        private void ShowCursorUnlessDragging()
+        {
+            if (!IsExploring) return;
+            bool show = !(ExploreInput.Dragging && player.enabled);
+            if (Cursor.visible != show) Cursor.visible = show;
         }
 
         /// <summary>
@@ -80,8 +89,10 @@ namespace CookieClicker.Gameplay
             foreach (var go in exploreOnly) if (go != null) go.SetActive(exploring);
 
             // 구경할 때는 마우스를 화면 가운데 고정해서 시점 회전에 쓴다.
-            Cursor.lockState = exploring ? CursorLockMode.Locked : CursorLockMode.None;
-            Cursor.visible = !exploring;
+            // (웹은 잠그지 않고 우클릭 드래그로 시점을 돌린다 — ExploreInput 참고)
+            bool lockCursor = exploring && !ExploreInput.DragToLook;
+            Cursor.lockState = lockCursor ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !lockCursor;
             ModeChanged?.Invoke(exploring);
         }
     }

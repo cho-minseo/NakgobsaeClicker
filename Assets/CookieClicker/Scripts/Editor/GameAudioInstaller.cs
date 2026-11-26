@@ -33,6 +33,14 @@ namespace CookieClicker.EditorTools
             EditorUtility.DisplayDialog("Cookie Clicker", "클릭 소리·배경음악을 설치했습니다.\nCtrl+S로 씬을 저장해 주세요.", "확인");
         }
 
+        /// <summary>배치 모드용: 씬을 통째로 다시 만들지 않고 소리만 다시 설치해 저장한다.</summary>
+        public static void InstallGameAudioWithoutDialogs()
+        {
+            var scene = EditorSceneManager.OpenScene(ScenePath);
+            InstallGameAudio(Object.FindAnyObjectByType<CookieGame>());
+            EditorSceneManager.SaveScene(scene);
+        }
+
         public static void InstallGameAudio(CookieGame game)
         {
             ConfigureGameAudioImport();
@@ -111,7 +119,7 @@ namespace CookieClicker.EditorTools
         }
 
         /// <summary>
-        /// 짧은 효과음은 모노로 풀어 두고(재생 지연 없음), 배경음악은 들으면서 풀도록(Streaming) 해서 메모리와 로딩을 아낀다.
+        /// 짧은 효과음은 모노로 풀어 두고(재생 지연 없음), 배경음악은 압축된 채로 둬서 메모리를 아낀다 (웹은 Streaming을 지원하지 않는다).
         /// </summary>
         private static void ConfigureGameAudioImport()
         {
@@ -122,7 +130,7 @@ namespace CookieClicker.EditorTools
                 var importer = (AudioImporter)AssetImporter.GetAtPath(path);
                 bool isMusic = path.StartsWith(MusicFolder);
                 var settings = importer.defaultSampleSettings;
-                var loadType = isMusic ? AudioClipLoadType.Streaming : AudioClipLoadType.DecompressOnLoad;
+                var loadType = isMusic ? AudioClipLoadType.CompressedInMemory : AudioClipLoadType.DecompressOnLoad;
                 if (importer.forceToMono == !isMusic && settings.loadType == loadType) continue;
 
                 importer.forceToMono = !isMusic;

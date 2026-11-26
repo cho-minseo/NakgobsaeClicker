@@ -67,7 +67,9 @@ namespace CookieClicker.Gameplay
 
         private Seat FindSeat()
         {
-            var ray = new Ray(player.CameraPivot.position, playerCamera.transform.forward);
+            var ray = ExploreInput.DragToLook
+                ? ExploreInput.AimRay(playerCamera, player.CameraPivot)
+                : new Ray(player.CameraPivot.position, playerCamera.transform.forward);
             if (!Physics.Raycast(ray, out var hit, reach + Vector3.Distance(player.CameraPivot.position, playerCamera.transform.position),
                     ~0, QueryTriggerInteraction.Ignore)) return null;
             var found = hit.collider.GetComponentInParent<Seat>();

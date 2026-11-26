@@ -100,9 +100,17 @@ namespace CookieClicker.Gameplay
             float target = hovered ? hoverScale : 1f;
             scaleFactor = Mathf.SmoothDamp(scaleFactor, target, ref scaleVelocity, scaleSmoothTime);
             // 감쇠 스프링: 눌린 값(squash)이 0으로 돌아가며 반대로 한 번 넘쳤다가(stretch) 멈춘다.
-            float dt = Time.deltaTime;
-            squashVelocity += (-squashStiffness * squash - squashDamping * squashVelocity) * dt;
-            squash += squashVelocity * dt;
+            // 한 프레임이 길면(웹에서 잠깐 끊길 때) 뻣뻣한 스프링을 한 번에 계산하면 값이 튀어 냄비가 납작하게 찌그러진다.
+            // 그래서 짧은 간격으로 나눠 계산하고, 아무리 튀어도 누른 정도를 넘지 않게 막는다.
+            float remaining = Mathf.Min(Time.deltaTime, 0.1f);
+            while (remaining > 0f)
+            {
+                float dt = Mathf.Min(remaining, 1f / 120f);
+                remaining -= dt;
+                squashVelocity += (-squashStiffness * squash - squashDamping * squashVelocity) * dt;
+                squash += squashVelocity * dt;
+            }
+            squash = Mathf.Clamp(squash, -squashAmount, squashAmount);
             // 부피가 대충 유지되도록 세로로 줄면 가로·깊이는 늘어난다.
             var squashScale = new Vector3(1f - squash * 0.5f, 1f + squash, 1f - squash * 0.5f);
             transform.localScale = Vector3.Scale(size * scaleFactor, squashScale);

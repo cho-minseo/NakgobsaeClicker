@@ -57,6 +57,9 @@ namespace CookieClicker.View
 #if !(UNITY_STANDALONE || UNITY_EDITOR)
             // 휴대폰·웹에서는 앱을 직접 끄지 않는 게 관례라 종료 버튼을 숨긴다.
             quitButton.gameObject.SetActive(false);
+            // 설정 버튼은 종료 버튼과 짝을 이뤄 왼쪽에 놓여 있다. 혼자 남으면 한쪽으로 치우쳐 보이므로 가운데로 옮긴다.
+            var settingsRect = (RectTransform)settingsButton.transform;
+            settingsRect.anchoredPosition = new Vector2(0f, settingsRect.anchoredPosition.y);
 #endif
         }
 

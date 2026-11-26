@@ -67,10 +67,10 @@ namespace CookieClicker.Core
         /// <summary>기기에 저장된 값으로 되돌린다 (설정 창에서 "취소").</summary>
         public static void Load()
         {
-            volume = PlayerPrefs.GetFloat(VolumeKey, DefaultVolume);
-            lookSensitivity = PlayerPrefs.GetFloat(LookSensitivityKey, DefaultLookSensitivity);
-            language = (Language)PlayerPrefs.GetInt(LanguageKey, (int)DefaultLanguage);
-            clickKey = PlayerPrefs.GetString(ClickKeyKey, DefaultClickKey);
+            volume = Prefs.GetFloat(VolumeKey, DefaultVolume);
+            lookSensitivity = Prefs.GetFloat(LookSensitivityKey, DefaultLookSensitivity);
+            language = (Language)Prefs.GetInt(LanguageKey, (int)DefaultLanguage);
+            clickKey = Prefs.GetString(ClickKeyKey, DefaultClickKey);
             loaded = true;
             Apply();
         }
@@ -79,11 +79,11 @@ namespace CookieClicker.Core
         public static void Save()
         {
             EnsureLoaded();
-            PlayerPrefs.SetFloat(VolumeKey, volume);
-            PlayerPrefs.SetFloat(LookSensitivityKey, lookSensitivity);
-            PlayerPrefs.SetInt(LanguageKey, (int)language);
-            PlayerPrefs.SetString(ClickKeyKey, clickKey);
-            PlayerPrefs.Save();
+            Prefs.SetFloat(VolumeKey, volume);
+            Prefs.SetFloat(LookSensitivityKey, lookSensitivity);
+            Prefs.SetInt(LanguageKey, (int)language);
+            Prefs.SetString(ClickKeyKey, clickKey);
+            Prefs.Save();
         }
 
         /// <summary>처음 값으로 되돌린다. Save()를 불러야 기기에 남는다.</summary>

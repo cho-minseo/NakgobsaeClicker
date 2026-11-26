@@ -199,7 +199,7 @@ namespace CookieClicker.Decor
         private void UpdateAim()
         {
             var piece = SelectedPiece;
-            var ray = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
+            var ray = ExploreInput.AimRay(playerCamera, player.CameraPivot);
             if (!Physics.Raycast(ray, out var hit, reach, ~0, QueryTriggerInteraction.Ignore))
             {
                 ShowGhost(null);
@@ -210,7 +210,7 @@ namespace CookieClicker.Decor
             // 놓인 물건을 보고 있으면 우클릭으로 회수할 수 있다.
             var looked = hit.collider.GetComponentInParent<PlacedDecor>();
             double refund = looked != null ? looked.Piece.Cost * area.Catalog.RefundRatio : 0;
-            if (looked != null && removeAction.WasPressedThisFrame())
+            if (looked != null && ExploreInput.RightClicked(removeAction))
             {
                 area.Remove(looked);
                 game.Refund(refund);

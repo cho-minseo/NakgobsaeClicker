@@ -121,7 +121,7 @@ namespace CookieClicker.Gameplay
             initialized = true;
             ShowVisuals();
 
-            int seen = PlayerPrefs.GetInt(SeenKey, -1);
+            int seen = Prefs.GetInt(SeenKey, -1);
             if (stage > seen)
             {
                 popPending = true;
@@ -129,7 +129,7 @@ namespace CookieClicker.Gameplay
             else if (stage < seen)
             {
                 // 초기화로 단계가 내려가면 본 기록도 맞춰 내린다.
-                PlayerPrefs.SetInt(SeenKey, stage);
+                Prefs.SetInt(SeenKey, stage);
                 popPending = false;
             }
         }
@@ -193,6 +193,8 @@ namespace CookieClicker.Gameplay
             foreach (var r in visual.GetComponentsInChildren<Renderer>())
             {
                 if (r is ParticleSystemRenderer) continue;
+                // 선착장까지 길게 걸친 경사로는 건물 크기에서 뺀다 (공사 카메라가 너무 멀어진다).
+                if (IsUnderGangway(r.transform, visual.transform)) continue;
                 var b = r.bounds;
                 for (int c = 0; c < 8; c++)
                 {
@@ -205,6 +207,13 @@ namespace CookieClicker.Gameplay
             visual.SetActive(visualActive);
             builtRoot.SetActive(rootActive);
             return any ? bounds : new Bounds(Vector3.up, Vector3.one * 2f);
+        }
+
+        private static bool IsUnderGangway(Transform t, Transform root)
+        {
+            for (; t != null && t != root; t = t.parent)
+                if (t.name == "Gangway") return true;
+            return false;
         }
 
         private void Update()
@@ -229,7 +238,7 @@ namespace CookieClicker.Gameplay
         private void StartPop()
         {
             popPending = false;
-            PlayerPrefs.SetInt(SeenKey, StageIndex);
+            Prefs.SetInt(SeenKey, StageIndex);
             int shown = HeldStage ?? StageIndex;
             if (shown < 0 || stages[shown].visual == null) return;
 

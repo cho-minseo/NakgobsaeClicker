@@ -1,3 +1,5 @@
+using CookieClicker.Core;
+using CookieClicker.Decor;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -27,9 +29,21 @@ namespace CookieClicker.Gameplay
         [Tooltip("물러나고 다가오는 빠르기")]
         [SerializeField] private float followSpeed = 10f;
 
+        [Header("휠 줌 (웹 조작)")]
+        [Tooltip("휠을 당겨 이보다 가까워지면 1인칭이 된다")]
+        [SerializeField] private float minDistance = 1.6f;
+        [SerializeField] private float maxDistance = 10f;
+        [Tooltip("휠 한 칸에 움직이는 거리(m)")]
+        [SerializeField] private float zoomStep = 0.9f;
+        [Tooltip("휠 칸 사이 최소 간격(초). 트랙패드처럼 매 프레임 잘게 들어오는 휠이 너무 빨리 당겨지지 않게")]
+        [SerializeField] private float zoomInterval = 0.02f;
+
         private readonly RaycastHit[] hits = new RaycastHit[16];
         private float currentDistance;
         private bool shownThird;
+        private float zoom;
+        private float nextZoomTime;
+        private DecorBuilder decor;
 
         public bool IsThirdPerson { get; private set; }
         /// <summary>true면 V와 상관없이 3인칭 (앉아 있는 모습을 보여 줄 때)</summary>
@@ -38,6 +52,13 @@ namespace CookieClicker.Gameplay
         public Transform IgnoreRoot { get; set; }
 
         private bool ThirdActive => IsThirdPerson || ForceThirdPerson;
+
+        private void Awake()
+        {
+            zoom = distance;
+            // 꾸미기 중에는 휠이 물건 고르기라서 줌하지 않는다.
+            decor = FindAnyObjectByType<DecorBuilder>(FindObjectsInactive.Include);
+        }
 
         private void OnEnable()
         {
@@ -50,6 +71,36 @@ namespace CookieClicker.Gameplay
         private void Update()
         {
             if (toggleAction.WasPressedThisFrame() && player.enabled) IsThirdPerson = !IsThirdPerson;
+            if (ExploreInput.DragToLook) WheelZoom();
+        }
+
+        /// <summary>
+        /// 웹: 로블록스처럼 휠로 다가가고 물러난다. 끝까지 당기면 1인칭, 1인칭에서 밀면 3인칭으로 빠진다.
+        /// </summary>
+        private void WheelZoom()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || !player.enabled || ForceThirdPerson || (decor != null && decor.IsBuilding)) return;
+            float scroll = mouse.scroll.ReadValue().y;
+            if (Mathf.Abs(scroll) < 0.01f || Time.unscaledTime < nextZoomTime) return;
+            nextZoomTime = Time.unscaledTime + zoomInterval;
+
+            if (scroll > 0f)
+            {
+                if (!IsThirdPerson) return;
+                zoom -= zoomStep;
+                if (zoom < minDistance)
+                {
+                    zoom = minDistance;
+                    IsThirdPerson = false;
+                }
+            }
+            else if (!IsThirdPerson)
+            {
+                IsThirdPerson = true;
+                zoom = minDistance;
+            }
+            else zoom = Mathf.Min(maxDistance, zoom + zoomStep);
         }
 
         private void LateUpdate() => Apply(false);
@@ -62,7 +113,7 @@ namespace CookieClicker.Gameplay
                 shownThird = third;
                 viewmodel.SetActive(!third);
                 avatar.SetVisible(third);
-                if (third && instant) currentDistance = distance;
+                if (third && instant) currentDistance = zoom;
             }
 
             float target = third ? FreeDistance() : 0f;
@@ -70,7 +121,7 @@ namespace CookieClicker.Gameplay
             // 벽이 가까우면 바로 당긴다 (천천히 따라가면 그동안 벽 속이 보임).
             if (currentDistance > target) currentDistance = target;
 
-            float blend = distance > 0f ? currentDistance / distance : 0f;
+            float blend = distance > 0f ? Mathf.Clamp01(currentDistance / distance) : 0f;
             cameraTransform.localPosition = shoulderOffset * blend + Vector3.back * currentDistance;
         }
 
@@ -80,8 +131,8 @@ namespace CookieClicker.Gameplay
             var pivot = player.CameraPivot;
             Vector3 origin = pivot.TransformPoint(shoulderOffset);
             Vector3 direction = -pivot.forward;
-            int count = Physics.SphereCastNonAlloc(origin, collisionRadius, direction, hits, distance, ~0, QueryTriggerInteraction.Ignore);
-            float free = distance;
+            int count = Physics.SphereCastNonAlloc(origin, collisionRadius, direction, hits, zoom, ~0, QueryTriggerInteraction.Ignore);
+            float free = zoom;
             for (int i = 0; i < count; i++)
             {
                 var other = hits[i].collider.transform;

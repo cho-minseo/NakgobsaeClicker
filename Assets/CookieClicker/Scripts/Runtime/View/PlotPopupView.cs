@@ -81,7 +81,7 @@ namespace CookieClicker.View
         {
             plot = null;
             if (player.IsHeadUnderwater) return false;
-            var ray = new Ray(playerCamera.transform.position, playerCamera.transform.forward);
+            var ray = ExploreInput.AimRay(playerCamera, player.CameraPivot);
             if (!Physics.Raycast(ray, out var hit, interactDistance, ~0, QueryTriggerInteraction.Ignore)) return false;
             plot = hit.collider.GetComponentInParent<BuildingPlot>();
             return plot != null && plot.Count > 0;
@@ -110,7 +110,7 @@ namespace CookieClicker.View
             panel.SetActive(false);
             player.enabled = true;
             exploreMode.ExitBlocked = false;
-            if (relockCursor)
+            if (relockCursor && !ExploreInput.DragToLook)
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;

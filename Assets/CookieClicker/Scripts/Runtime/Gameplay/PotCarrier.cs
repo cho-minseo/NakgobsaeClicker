@@ -94,7 +94,7 @@ namespace CookieClicker.Gameplay
                 }
                 SetPrompt(Loc.T("[클릭] 던지기 · [우클릭] 내려놓기", "[Click] Throw · [Right-click] Put down"));
                 if (throwAction.action.WasPressedThisFrame()) Release(ThrowVelocity());
-                else if (dropAction.WasPressedThisFrame()) Release(DropVelocity());
+                else if (ExploreInput.RightClicked(dropAction)) Release(DropVelocity());
                 return;
             }
 

@@ -36,6 +36,8 @@ namespace CookieClicker.Gameplay
         [SerializeField] private float lookSensitivity = 0.1f;
         [Tooltip("웹 브라우저는 마우스 이동량을 에디터보다 크게 보내서, 웹에서만 이 배율을 더 곱한다")]
         [SerializeField] private float webLookScale = 0.45f;
+        [Tooltip("웹: 우클릭으로 끌어 시점을 돌릴 때의 배율 (마우스를 잠그지 않아서 움직임 값이 잠갔을 때와 다르다)")]
+        [SerializeField] private float dragLookScale = 2.2f;
         [Tooltip("한 프레임에 이보다 크게 움직인 값은 브라우저가 잘못 보낸 튐으로 보고 버린다 (화면이 휙 도는 현상)")]
         [SerializeField] private float maxLookDeltaPerFrame = 300f;
         [SerializeField, Range(10f, 89f)] private float maxPitch = 85f;
@@ -117,11 +119,14 @@ namespace CookieClicker.Gameplay
         private void Look()
         {
             Vector2 raw = lookAction.action.ReadValue<Vector2>();
+            // 웹: 우클릭을 누르고 끌 때만 시점이 돈다 (그냥 마우스를 움직이면 커서만 움직인다).
+            if (!ExploreInput.LookHeld) raw = Vector2.zero;
             // 브라우저(특히 Chrome)는 마우스를 잠근 상태에서 가끔 수백 픽셀짜리 엉뚱한 값을 한 번씩 보낸다. 그런 프레임은 무시한다.
             if (raw.sqrMagnitude > maxLookDeltaPerFrame * maxLookDeltaPerFrame) raw = Vector2.zero;
             float scale = lookSensitivity * GameSettings.LookSensitivity;
+            if (ExploreInput.DragToLook) scale *= dragLookScale;
 #if UNITY_WEBGL && !UNITY_EDITOR
-            scale *= webLookScale;
+            else scale *= webLookScale;
 #endif
             LookDelta = raw * scale;
             // 앉아 있으면 몸은 의자 방향 그대로 두고 카메라만 돈다.

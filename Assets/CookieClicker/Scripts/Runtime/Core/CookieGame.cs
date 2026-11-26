@@ -84,6 +84,14 @@ namespace CookieClicker.Core
             if (paused && State != null) SaveGame();
         }
 
+#if UNITY_WEBGL && !UNITY_EDITOR
+        // 웹은 탭을 닫을 때 OnApplicationQuit이 오지 않으므로, 다른 곳으로 초점이 나갈 때 저장한다.
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused && State != null) SaveGame();
+        }
+#endif
+
         private void OnApplicationQuit()
         {
             if (State != null) SaveGame();

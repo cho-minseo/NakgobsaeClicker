@@ -83,6 +83,13 @@
         };
       })();
 
+      // 구경하기는 우클릭한 채로 끌어 시점을 돌린다. 브라우저 우클릭 메뉴가 뜨지 않게 막고,
+      // 끄는 도중 마우스가 게임 틀 밖으로 나가도 계속 게임이 움직임을 받도록 붙잡아 둔다.
+      canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+      canvas.addEventListener("pointerdown", function (e) {
+        if (e.button === 2 && canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+      });
+
       if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
         var meta = document.createElement("meta");
         meta.name = "viewport";
@@ -111,8 +118,9 @@
           productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
           productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
           showBanner: showBanner,
-          // 고해상도 화면(배율 150%·200%)에서 실제보다 2~4배 많은 점을 그리지 않게 1배로 그린다. 웹에서 렉을 크게 줄여 준다.
-          devicePixelRatio: 1,
+          // 화면 배율(125%·150%)만큼 촘촘히 그려야 글자·화면이 뭉개지지 않는다. 다만 200% 이상은 너무 무거워 1.5배까지만.
+          // (느린 컴퓨터는 게임 안의 AdaptiveQuality가 3D 해상도를 알아서 낮춘다)
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
         }, function (progress) {
           var percent = Math.round(progress * 100);
           fill.style.width = percent + "%";

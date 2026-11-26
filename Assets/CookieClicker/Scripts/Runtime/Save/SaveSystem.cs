@@ -61,19 +61,19 @@ namespace CookieClicker.Save
                 if (state.UpgradesBought[i]) data.upgrades.Add(config.Upgrades[i].Id);
             }
 
-            PlayerPrefs.SetString(config.SaveKey, JsonUtility.ToJson(data));
-            PlayerPrefs.Save();
+            Prefs.SetString(config.SaveKey, JsonUtility.ToJson(data));
+            Prefs.Save();
         }
 
         public static bool TryLoad(GameConfig config, out GameState state)
         {
             state = null;
-            if (!PlayerPrefs.HasKey(config.SaveKey)) return false;
+            if (!Prefs.HasKey(config.SaveKey)) return false;
 
             SaveData data;
             try
             {
-                data = JsonUtility.FromJson<SaveData>(PlayerPrefs.GetString(config.SaveKey));
+                data = JsonUtility.FromJson<SaveData>(Prefs.GetString(config.SaveKey));
             }
             catch (Exception e)
             {
@@ -107,8 +107,8 @@ namespace CookieClicker.Save
 
         public static void Delete(GameConfig config)
         {
-            PlayerPrefs.DeleteKey(config.SaveKey);
-            PlayerPrefs.Save();
+            Prefs.DeleteKey(config.SaveKey);
+            Prefs.Save();
         }
 
         private static int FindIndex(IReadOnlyList<BuildingDefinition> list, string id)

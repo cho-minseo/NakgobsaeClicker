@@ -1,4 +1,5 @@
 using System;
+using CookieClicker.Core;
 using CookieClicker.FX;
 using UnityEngine;
 
@@ -34,7 +35,7 @@ namespace CookieClicker.Gameplay
 
         public event Action Changed;
 
-        private void Awake() => UseBaseSpeed = PlayerPrefs.GetInt(prefsKey, 0) == 1;
+        private void Awake() => UseBaseSpeed = Prefs.GetInt(prefsKey, 0) == 1;
 
         private void Update() => orbiter.SpeedMultiplier = CurrentMultiplier;
 
@@ -42,8 +43,8 @@ namespace CookieClicker.Gameplay
         {
             if (UseBaseSpeed == useBase) return;
             UseBaseSpeed = useBase;
-            PlayerPrefs.SetInt(prefsKey, useBase ? 1 : 0);
-            PlayerPrefs.Save();
+            Prefs.SetInt(prefsKey, useBase ? 1 : 0);
+            Prefs.Save();
             Changed?.Invoke();
         }
     }
