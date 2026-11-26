@@ -1,0 +1,475 @@
+-- 플레이어 부지. 서버가 시작할 때 가운데 광장을 두고 둥글게 6칸을 만든다.
+-- 부지마다: 잔디 바닥, 평상 + 낙곱새 냄비(클릭), 주인 이름 간판, 내 가게(HomeShop), 건물 11칸.
+-- 건물은 산 개수 단계(1·10·25·50·100)마다 커진다. ServerStorage.BuildingModels.<건물 id> 모델이 있으면 그걸 쓰고,
+-- 없으면 색깔 블록 건물을 만든다. "자동 국자"는 칸을 차지하지 않고 내 가게가 커지는 걸로 보여 준다.
+-- ServerStorage.PotModel이 있으면 냄비 겉모습으로 쓴다 (클릭은 그대로 투명한 원통이 받는다).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local TweenService = game:GetService("TweenService")
+local CollectionService = game:GetService("CollectionService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameData = require(Shared.GameData)
+local Economy = require(Shared.Economy)
+local HomeShop = require(script.Parent.HomeShop)
+
+local Plots = {}
+
+local PLOT_COUNT = 6
+local RING_RADIUS = 150
+local PLOT_SIZE = 116
+local SLOT_SPACING = 24
+
+local COLORS = {
+	grass = Color3.fromRGB(122, 178, 92),
+	path = Color3.fromRGB(226, 205, 160),
+	wood = Color3.fromRGB(150, 98, 58),
+	woodDark = Color3.fromRGB(112, 70, 40),
+	potBody = Color3.fromRGB(60, 52, 50),
+	stew = Color3.fromRGB(214, 64, 36),
+	cream = Color3.fromRGB(253, 246, 232),
+	ink = Color3.fromRGB(58, 36, 24),
+}
+
+export type Plot = {
+	index: number,
+	model: Model,
+	origin: CFrame,
+	owner: Player?,
+	pot: BasePart,
+	click: ClickDetector,
+	sign: TextLabel,
+	slots: { Model },
+	stages: { number },
+}
+
+local plots: { Plot } = {}
+local root: Folder
+
+local function part(props): Part
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in props do
+		(p :: any)[k] = v
+	end
+	return p
+end
+
+local function label(parent: Instance, text: string, size: UDim2, offset: Vector3, distance: number?): TextLabel
+	local gui = Instance.new("BillboardGui")
+	gui.Size = size
+	gui.StudsOffsetWorldSpace = offset
+	gui.MaxDistance = distance or 120
+	gui.LightInfluence = 0
+	gui.Parent = parent
+	local text_ = Instance.new("TextLabel")
+	text_.Size = UDim2.fromScale(1, 1)
+	text_.BackgroundColor3 = COLORS.cream
+	text_.TextColor3 = COLORS.ink
+	text_.Font = Enum.Font.GothamBold
+	text_.TextScaled = true
+	text_.Text = text
+	text_.Parent = gui
+	Instance.new("UICorner", text_).CornerRadius = UDim.new(0.2, 0)
+	local stroke = Instance.new("UIStroke", text_)
+	stroke.Color = COLORS.woodDark
+	stroke.Thickness = 2
+	stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	local pad = Instance.new("UIPadding", text_)
+	pad.PaddingLeft = UDim.new(0.06, 0)
+	pad.PaddingRight = UDim.new(0.06, 0)
+	return text_
+end
+
+-- 부지 좌표: -Z가 광장 쪽. 광장에서 걸어 들어오면 냄비(평상)가 먼저 있고, 그 뒤로 건물이 두 줄로 늘어선다.
+-- 부지 안 건물 칸 위치: 냄비 뒤로 4칸씩 3줄. 뒷줄일수록 비싼 건물이고, 문이 냄비 쪽을 본다.
+local SLOT_COLUMNS = 4
+local HOME_ID = "ladle" -- 이 건물은 칸 대신 내 가게(HomeShop) 단계로 보여 준다
+local WORKER_ID = "part_timer" -- 이 건물 옆에는 일하는 알바생 NPC가 선다
+-- 건물 번호 → 칸 번호 (내 가게 건물은 빼고 앞에서부터 채운다)
+local gridIndex = {}
+do
+	local next_ = 0
+	for i, info in GameData.buildings do
+		if info.id ~= HOME_ID then
+			next_ += 1
+			gridIndex[i] = next_
+		end
+	end
+end
+
+local function slotOffset(i: number): CFrame
+	local cell = gridIndex[i] or i
+	local row = (cell - 1) // SLOT_COLUMNS
+	local col = (cell - 1) % SLOT_COLUMNS
+	local x = (col - (SLOT_COLUMNS - 1) / 2) * SLOT_SPACING
+	local z = -4 + row * 22
+	return CFrame.new(x, 0, z) * CFrame.Angles(0, math.pi, 0)
+end
+
+local function buildPot(model: Model, origin: CFrame): (BasePart, ClickDetector)
+	local bench = part({
+		Name = "Pyeongsang",
+		Size = Vector3.new(16, 1.4, 12),
+		CFrame = origin * CFrame.new(0, 1.3, -30),
+		Color = COLORS.wood,
+		Material = Enum.Material.WoodPlanks,
+	})
+	bench.Parent = model
+	for _, leg in { Vector3.new(-7, 0, -5), Vector3.new(7, 0, -5), Vector3.new(-7, 0, 5), Vector3.new(7, 0, 5) } do
+		part({
+			Name = "Leg",
+			Size = Vector3.new(1, 1.2, 1),
+			CFrame = bench.CFrame * CFrame.new(leg + Vector3.new(0, -1.2, 0)),
+			Color = COLORS.woodDark,
+		}).Parent = model
+	end
+
+	local pot = part({
+		Name = "Pot",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(3.2, 7, 7),
+		CFrame = bench.CFrame * CFrame.new(0, 2.3, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = COLORS.potBody,
+		Material = Enum.Material.Metal,
+	})
+	pot.Parent = model
+	local stew = part({
+		Name = "Stew",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, 6.2, 6.2),
+		CFrame = pot.CFrame * CFrame.new(1.5, 0, 0),
+		Color = COLORS.stew,
+		CanCollide = false,
+	})
+	stew.Parent = model
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0, weld.Part1 = pot, stew
+	weld.Parent = stew
+
+	-- 보글보글 김
+	local steam = Instance.new("ParticleEmitter")
+	steam.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	steam.Color = ColorSequence.new(Color3.new(1, 1, 1))
+	steam.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.6), NumberSequenceKeypoint.new(1, 1) })
+	steam.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1.5), NumberSequenceKeypoint.new(1, 4) })
+	steam.Lifetime = NumberRange.new(1.5, 2.5)
+	steam.Rate = 6
+	steam.Speed = NumberRange.new(2, 4)
+	steam.EmissionDirection = Enum.NormalId.Right -- 실린더가 옆으로 누워 있어 Right가 위쪽
+	steam.Parent = stew
+
+	-- 직접 만든 낙곱새 냄비 모델이 있으면 그걸 보여 주고, 원통은 투명하게 두어 클릭만 받는다.
+	local potModel = ServerStorage:FindFirstChild("PotModel")
+	if potModel then
+		local visual = potModel:Clone()
+		visual.Name = "PotVisual"
+		for _, d in visual:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanQuery = false
+			end
+		end
+		local _, raw = visual:GetBoundingBox()
+		visual:ScaleTo(visual:GetScale() * 8 / math.max(raw.X, raw.Z, 0.1))
+		local box, size = visual:GetBoundingBox()
+		local benchTop = bench.Position + Vector3.new(0, bench.Size.Y / 2, 0)
+		visual:PivotTo(visual:GetPivot() + (benchTop - (box.Position - Vector3.new(0, size.Y / 2, 0))))
+		visual.Parent = model
+		pot.Transparency = 1
+		stew.Transparency = 1
+	end
+
+	local click = Instance.new("ClickDetector")
+	click.MaxActivationDistance = 80
+	click.CursorIcon = ""
+	click.Parent = pot
+	return pot, click
+end
+
+local function buildPlot(index: number): Plot
+	local angle = (index - 1) / PLOT_COUNT * math.pi * 2
+	local center = Vector3.new(math.sin(angle) * RING_RADIUS, 0, math.cos(angle) * RING_RADIUS)
+	-- 냄비가 광장(가운데)을 바라보게
+	local origin = CFrame.lookAt(center, Vector3.new(0, 0, 0)) -- -Z(LookVector)가 광장 쪽
+
+	local model = Instance.new("Model")
+	model.Name = "Plot" .. index
+
+	part({
+		Name = "Ground",
+		Size = Vector3.new(PLOT_SIZE, 1, PLOT_SIZE),
+		CFrame = origin * CFrame.new(0, 0, 0),
+		Color = COLORS.grass,
+		Material = Enum.Material.Grass,
+	}).Parent = model
+	part({
+		Name = "Path",
+		Size = Vector3.new(8, 1.05, RING_RADIUS - PLOT_SIZE / 2 - 34),
+		CFrame = origin * CFrame.new(0, 0, -(PLOT_SIZE / 2 + (RING_RADIUS - PLOT_SIZE / 2 - 34) / 2)),
+		Color = COLORS.path,
+		Material = Enum.Material.Sand,
+	}).Parent = model
+
+	local pot, click = buildPot(model, origin * CFrame.new(0, 0.5, 0))
+
+	local signPost = part({
+		Name = "SignPost",
+		Size = Vector3.new(1, 8, 1),
+		CFrame = origin * CFrame.new(12, 4.5, -50),
+		Color = COLORS.woodDark,
+	})
+	signPost.Parent = model
+	local sign = label(signPost, "빈 부지", UDim2.fromScale(10, 2.4), Vector3.new(0, 5.5, 0), 200)
+
+	local spawn = Instance.new("Part")
+	spawn.Name = "Spawn"
+	spawn.Anchored = true
+	spawn.CanCollide = false
+	spawn.Transparency = 1
+	spawn.Size = Vector3.new(4, 1, 4)
+	spawn.CFrame = origin * CFrame.new(0, 3, -46) * CFrame.Angles(0, math.pi, 0) -- 냄비·건물 쪽을 보고 선다
+	spawn.Parent = model
+
+	local slots = {}
+	for i in GameData.buildings do
+		local slot = Instance.new("Model")
+		slot.Name = "Slot_" .. GameData.buildings[i].id
+		slot:SetAttribute("BuildingIndex", i)
+		slot.Parent = model
+		slots[i] = slot
+	end
+
+	model.Parent = root
+	return {
+		index = index,
+		model = model,
+		origin = origin * CFrame.new(0, 0.5, 0),
+		owner = nil,
+		pot = pot,
+		click = click,
+		sign = sign,
+		slots = slots,
+		stages = table.create(#GameData.buildings, 0),
+	}
+end
+
+local function buildPlaza()
+	local plaza = part({
+		Name = "Plaza",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(1, 70, 70),
+		CFrame = CFrame.new(0, 0.05, 0) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = COLORS.path,
+		Material = Enum.Material.Pavement,
+	})
+	plaza.Parent = root
+	local lobby = Instance.new("SpawnLocation")
+	lobby.Name = "LobbySpawn"
+	lobby.Anchored = true
+	lobby.Size = Vector3.new(8, 1, 8)
+	lobby.CFrame = CFrame.new(0, 0.6, 0)
+	lobby.Color = COLORS.wood
+	lobby.Material = Enum.Material.WoodPlanks
+	lobby.Neutral = true
+	lobby.Duration = 0
+	lobby.Parent = root
+end
+
+-- 건물 한 칸의 겉모습을 단계에 맞게 다시 만든다.
+local function buildBuilding(plot: Plot, i: number, stage: number, animate: boolean)
+	local slot = plot.slots[i]
+	slot:ClearAllChildren()
+	if stage <= 0 then
+		return
+	end
+	local info = GameData.buildings[i]
+	if info.id == HOME_ID then
+		HomeShop.build(plot, stage, animate)
+		return
+	end
+	local base = plot.origin * slotOffset(i)
+	local height = 6 + stage * 3
+	local custom = ServerStorage:FindFirstChild("BuildingModels")
+	local template = custom and custom:FindFirstChild(info.id)
+	local main: BasePart
+	local modelScale = 1 -- 가져온 모델을 몇 배로 키웠는지 (알바생도 같은 비율로 키워 수레와 키를 맞춘다)
+
+	if template and template:IsA("Model") then
+		-- 가져온 모델은 크기가 제각각이라, 가로·세로 중 긴 쪽을 칸 크기에 맞춘 뒤 단계마다 조금씩 키운다.
+		local copy = template:Clone()
+		copy:PivotTo(base)
+		local _, rawSize = copy:GetBoundingBox()
+		local fit = SLOT_SPACING * 0.75 / math.max(rawSize.X, rawSize.Z, 0.1)
+		modelScale = fit * (0.8 + stage * 0.1)
+		copy:ScaleTo(copy:GetScale() * modelScale)
+		-- 바닥에 딱 붙이고 칸 한가운데로 (UFO처럼 HoverHeight가 있으면 그만큼 띄운다)
+		local box, size = copy:GetBoundingBox()
+		local hover = tonumber(template:GetAttribute("HoverHeight")) or 0
+		local bottom = box.Position - Vector3.new(0, size.Y / 2, 0)
+		copy:PivotTo(copy:GetPivot() + (base.Position + Vector3.new(0, hover, 0) - bottom))
+		copy.Parent = slot
+		height = size.Y + hover
+		-- 이름표를 달 투명한 기준점 (모델 맨 위)
+		main = part({
+			Name = "TagAnchor",
+			Size = Vector3.new(1, 1, 1),
+			CFrame = base * CFrame.new(0, height / 2, 0),
+			Transparency = 1,
+			CanCollide = false,
+			CanQuery = false,
+		})
+		main.Parent = slot
+	else
+		local color = Color3.new(info.color[1], info.color[2], info.color[3])
+		main = part({
+			Name = "Body",
+			Size = Vector3.new(14, height, 14),
+			CFrame = base * CFrame.new(0, height / 2, 0),
+			Color = color,
+		})
+		main.Parent = slot
+		part({
+			Name = "Roof",
+			Size = Vector3.new(16, 1.2, 16),
+			CFrame = base * CFrame.new(0, height + 0.6, 0),
+			Color = color:Lerp(Color3.new(0, 0, 0), 0.35),
+		}).Parent = slot
+		part({
+			Name = "Door",
+			Size = Vector3.new(3, 4.5, 0.4),
+			CFrame = base * CFrame.new(0, 2.25, 7.1),
+			Color = COLORS.woodDark,
+		}).Parent = slot
+	end
+
+	-- 알바생: 노점 앞에 셰프 NPC가 서서 일한다. 단계가 오를수록 사람이 늘어난다 (최대 3명).
+	-- 팔 움직임은 클라이언트가 "Worker" 태그를 보고 붙인다.
+	local npc = info.id == WORKER_ID and ServerStorage:FindFirstChild("NPC")
+	local workerTemplate = npc and npc:FindFirstChild("Worker")
+	if workerTemplate then
+		local box, size = slot:GetBoundingBox()
+		-- 노점은 냄비 반대쪽이 열려 있어서, 알바생은 수레 뒤(칸 기준 -Z)에 서서 냄비 쪽을 보고 일한다.
+		local front = base * CFrame.new(0, 0, -(size.Z / 2 + 1.2 * modelScale))
+		for k = 1, math.min(stage, 3) do
+			local worker = workerTemplate:Clone()
+			worker:ScaleTo(worker:GetScale() * modelScale)
+			local x = (k - (math.min(stage, 3) + 1) / 2) * 3.4 * modelScale
+			local stand = front * CFrame.new(x, 0, 0)
+			-- 수레를 바라보게 세우고, 발을 바닥에 붙인다
+			worker:PivotTo(CFrame.lookAt(stand.Position, Vector3.new(box.Position.X, stand.Position.Y, box.Position.Z)))
+			local wbox, wsize = worker:GetBoundingBox()
+			worker:PivotTo(worker:GetPivot() + Vector3.new(0, stand.Position.Y - (wbox.Position.Y - wsize.Y / 2), 0))
+			worker:SetAttribute("Phase", k * 1.7)
+			CollectionService:AddTag(worker, "Worker")
+			worker.Parent = slot
+		end
+	end
+
+	local count = plot.owner and plot.owner:GetAttribute("Count_" .. info.id) or 0
+	local tag = label(main, "", UDim2.fromScale(9, 1.6), Vector3.new(0, height / 2 + 3, 0), 90)
+	tag.Name = "NameTag"
+	tag.Text = string.format("%s ×%d", info.name, count)
+	tag:SetAttribute("NameEn", info.nameEn)
+
+	if animate then
+		-- 뿅 하고 솟아오르기
+		for _, p in slot:GetDescendants() do
+			if p:IsA("BasePart") then
+				local goal = p.CFrame
+				p.CFrame = goal * CFrame.new(0, -height, 0)
+				TweenService:Create(p, TweenInfo.new(0.7, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { CFrame = goal }):Play()
+			end
+		end
+	end
+end
+
+function Plots.init()
+	root = Instance.new("Folder")
+	root.Name = "Plots"
+	root.Parent = workspace
+	buildPlaza()
+	for i = 1, PLOT_COUNT do
+		table.insert(plots, buildPlot(i))
+	end
+end
+
+local function ownerTitle(player: Player): string
+	return player.DisplayName .. "의 낙곱새집"
+end
+
+function Plots.claim(player: Player): Plot?
+	for _, plot in plots do
+		if plot.owner == nil then
+			plot.owner = player
+			plot.sign.Text = ownerTitle(player)
+			plot.model:SetAttribute("OwnerUserId", player.UserId)
+			player:SetAttribute("PlotIndex", plot.index)
+			return plot
+		end
+	end
+	return nil
+end
+
+function Plots.release(player: Player)
+	for _, plot in plots do
+		if plot.owner == player then
+			plot.owner = nil
+			plot.sign.Text = "빈 부지"
+			plot.model:SetAttribute("OwnerUserId", nil)
+			for i in plot.slots do
+				plot.stages[i] = 0
+				plot.slots[i]:ClearAllChildren()
+			end
+			HomeShop.build(plot, 0, false)
+		end
+	end
+end
+
+function Plots.of(player: Player): Plot?
+	for _, plot in plots do
+		if plot.owner == player then
+			return plot
+		end
+	end
+	return nil
+end
+
+function Plots.ownerOfPot(click: ClickDetector): Plot?
+	for _, plot in plots do
+		if plot.click == click then
+			return plot
+		end
+	end
+	return nil
+end
+
+-- 건물 개수가 바뀌면 단계·이름표를 맞춘다. 처음 불러올 때는 솟아오르는 연출 없이.
+function Plots.refresh(plot: Plot, buildings: { number }, animate: boolean)
+	for i, count in buildings do
+		if plot.owner then
+			plot.owner:SetAttribute("Count_" .. GameData.buildings[i].id, count)
+		end
+		local stage = Economy.stageOf(count)
+		if stage ~= plot.stages[i] then
+			local grew = stage > plot.stages[i]
+			plot.stages[i] = stage
+			buildBuilding(plot, i, stage, animate and grew)
+		else
+			local tag = plot.slots[i]:FindFirstChild("NameTag", true) :: TextLabel?
+			if tag then
+				tag.Text = string.format("%s ×%d", GameData.buildings[i].name, count)
+			end
+		end
+	end
+end
+
+function Plots.spawnCFrame(plot: Plot): CFrame
+	return (plot.model:FindFirstChild("Spawn") :: BasePart).CFrame
+end
+
+return Plots

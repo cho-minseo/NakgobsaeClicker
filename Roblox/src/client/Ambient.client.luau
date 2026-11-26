@@ -1,0 +1,135 @@
+-- 동네가 살아 있는 느낌을 주는 움직임. 서버는 물건만 놓고, 움직임은 각자 화면에서 그린다 (네트워크를 쓰지 않아 부드럽다).
+--  · StirLadle: 냄비 가운데를 축으로 국자가 빙글빙글
+--  · Worker: 알바생이 팔을 앞뒤로 움직이며 일한다 (어깨·팔꿈치 관절을 살짝 돌림)
+--  · ChaseBulbs: 가게 줄 전구가 차례로 반짝
+local CollectionService = game:GetService("CollectionService")
+local RunService = game:GetService("RunService")
+
+local STIR_SPEED = 1.6 -- 라디안/초 (약 4초에 한 바퀴)
+
+-- 처음 놓인 자리를 기억해 두고 그 기준으로 움직인다 (누적 오차가 없게).
+local ladles: { [Model]: { base: CFrame, center: Vector3 } } = {}
+local workers: { [Model]: { joints: { [Motor6D]: CFrame }, phase: number } } = {}
+local bulbFolders: { [Instance]: boolean } = {}
+
+-- 서버에서 막 생긴 모델은 부품이 몇 프레임에 걸쳐 내려온다. 준비될 때까지 잠깐 기다렸다 붙인다.
+local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
+	task.spawn(function()
+		for _ = 1, 50 do
+			if not model.Parent then
+				return
+			end
+			if ready() then
+				add()
+				return
+			end
+			task.wait(0.1)
+		end
+	end)
+end
+
+local function addLadle(model: Instance)
+	if not model:IsA("Model") or not model.PrimaryPart then
+		return
+	end
+	local center = model:GetAttribute("Center")
+	if typeof(center) ~= "Vector3" then
+		return
+	end
+	ladles[model] = { base = model:GetPivot(), center = center }
+end
+
+local function addWorker(model: Instance)
+	if not model:IsA("Model") then
+		return
+	end
+	local joints = {}
+	for _, name in { "RightShoulder", "LeftShoulder", "RightElbow", "LeftElbow", "Neck" } do
+		local motor = model:FindFirstChild(name, true)
+		if motor and motor:IsA("Motor6D") then
+			joints[motor] = motor.C0
+		end
+	end
+	workers[model] = { joints = joints, phase = tonumber(model:GetAttribute("Phase")) or 0 }
+end
+
+local function watch(tag: string, add: (Instance) -> (), remove: (Instance) -> ())
+	CollectionService:GetInstanceAddedSignal(tag):Connect(add)
+	CollectionService:GetInstanceRemovedSignal(tag):Connect(remove)
+	for _, inst in CollectionService:GetTagged(tag) do
+		add(inst)
+	end
+end
+
+watch("StirLadle", function(m)
+	whenReady(m, function()
+		return (m :: Model).PrimaryPart ~= nil and #m:GetChildren() >= 2
+	end, function()
+		addLadle(m)
+	end)
+end, function(m)
+	ladles[m :: Model] = nil
+end)
+watch("Worker", function(m)
+	whenReady(m, function()
+		return m:FindFirstChild("RightShoulder", true) ~= nil and m:FindFirstChild("LeftElbow", true) ~= nil
+	end, function()
+		addWorker(m)
+	end)
+end, function(m)
+	workers[m :: Model] = nil
+end)
+watch("ChaseBulbs", function(f)
+	bulbFolders[f] = true
+end, function(f)
+	bulbFolders[f] = nil
+end)
+
+local bulbTimer = 0
+RunService.RenderStepped:Connect(function(dt)
+	local t = os.clock()
+
+	for model, info in ladles do
+		if not model.Parent then
+			ladles[model] = nil
+			continue
+		end
+		-- 냄비 가운데를 세로축으로 국자째 빙글빙글 돌린다.
+		local pivot = CFrame.new(info.center)
+		model:PivotTo(pivot * CFrame.Angles(0, t * STIR_SPEED, 0) * pivot:Inverse() * info.base)
+	end
+
+	for model, info in workers do
+		if not model.Parent then
+			workers[model] = nil
+			continue
+		end
+		local p = t * 5 + info.phase
+		for motor, c0 in info.joints do
+			local name = motor.Name
+			if name == "RightShoulder" then
+				motor.C0 = c0 * CFrame.Angles(math.rad(-55 + math.sin(p) * 25), 0, 0)
+			elseif name == "LeftShoulder" then
+				motor.C0 = c0 * CFrame.Angles(math.rad(-50 + math.sin(p + math.pi) * 20), 0, 0)
+			elseif name == "RightElbow" or name == "LeftElbow" then
+				motor.C0 = c0 * CFrame.Angles(math.rad(35 + math.sin(p * 2) * 10), 0, 0)
+			elseif name == "Neck" then
+				motor.C0 = c0 * CFrame.Angles(math.rad(-12 + math.sin(p * 0.3) * 5), math.rad(math.sin(p * 0.17) * 15), 0)
+			end
+		end
+	end
+
+	bulbTimer += dt
+	if bulbTimer > 0.25 then
+		bulbTimer = 0
+		local step = math.floor(t * 4) % 3
+		for folder in bulbFolders do
+			for _, bulb in folder:GetDescendants() do
+				local n = bulb:GetAttribute("Blink")
+				if n and bulb:IsA("BasePart") then
+					bulb.Transparency = if (n % 3) == step then 0.6 else 0
+				end
+			end
+		end
+	end
+end)
