@@ -51,6 +51,22 @@ local carrying: { [Player]: { item: SeaData.Item, zone: number, visual: Model } 
 local stunnedUntil: { [Player]: number } = {}
 local lastSwing: { [Player]: number } = {}
 
+-- 오늘의 보물 (아래 "오늘의 보물" 부분 참고)
+local TREASURE_ALTAR = Vector3.new(FIGHT_START_X + ZONE_LENGTH * 3 - 16, 2.6, 0) -- 깊은 바다 끝 제단 위
+local treasure = {
+	state = "waiting", -- waiting(기다리는 중) · ground(바닥에 있음) · carried(누가 들고 있음) · claimed(오늘 주인이 정해짐)
+	item = nil :: SeaData.Item?,
+	start = 0,
+	finish = 0,
+	removeGround = nil :: (() -> ())?,
+	holder = nil :: Player?,
+}
+local placeTreasure: (Vector3) -> ()
+local startTreasure: () -> ()
+local function isTreasure(it: SeaData.Item): boolean
+	return it.rarity == "treasure"
+end
+
 local function part(props): Part
 	local p = Instance.new("Part")
 	p.Anchored = true
@@ -163,10 +179,10 @@ local function ingredientModel(it: SeaData.Item): Model
 		local glow = m:GetChildren()[1] :: BasePart
 		local light = Instance.new("PointLight")
 		light.Color = SeaData.Rarity[it.rarity].color
-		light.Range = if it.rarity == "legend" then 14 else 8
+		light.Range = if it.rarity == "legend" or it.rarity == "treasure" then 14 else 8
 		light.Brightness = 1.5
 		light.Parent = glow
-		if it.rarity == "epic" or it.rarity == "legend" then
+		if it.rarity == "epic" or it.rarity == "legend" or it.rarity == "treasure" then
 			local sparkle = Instance.new("ParticleEmitter")
 			sparkle.Color = ColorSequence.new(SeaData.Rarity[it.rarity].color)
 			sparkle.LightEmission = 1
@@ -180,13 +196,13 @@ local function ingredientModel(it: SeaData.Item): Model
 	end
 	local first = m:GetChildren()[1] :: BasePart
 	m.PrimaryPart = first
-	m:ScaleTo(1.4)
+	m:ScaleTo(if it.rarity == "treasure" then 2.2 else 1.4)
 	return m
 end
 
 -- ---------------------------------------------------------------- 바닥에 놓인 재료 (주울 수 있는 것)
 -- 누가 주우면 onTaken(player)를 부른다. 성공하면 바닥에서 사라진다.
-local function placePickup(it: SeaData.Item, zone: number, position: Vector3, onGone: (() -> ())?, lifetime: number?)
+local function placePickup(it: SeaData.Item, zone: number, position: Vector3, onGone: (() -> ())?, lifetime: number?): () -> ()
 	local holder = Instance.new("Model")
 	holder.Name = "Pickup_" .. it.id
 	local hitbox = part({
@@ -240,6 +256,7 @@ local function placePickup(it: SeaData.Item, zone: number, position: Vector3, on
 	if lifetime then
 		task.delay(lifetime, remove)
 	end
+	return remove
 end
 
 -- ---------------------------------------------------------------- 들고 다니기
@@ -268,6 +285,9 @@ function Expedition.carry(player: Player, it: SeaData.Item, zone: number)
 	end
 	local visual = ingredientModel(it)
 	visual.Name = "CarriedIngredient"
+	if isTreasure(it) then
+		visual:ScaleTo(1.5) -- 바닥에서는 크게, 머리에 이면 앞이 보이게 조금 작게
+	end
 	for _, p in visual:GetDescendants() do
 		if p:IsA("BasePart") then
 			p.Anchored = false
@@ -284,6 +304,20 @@ function Expedition.carry(player: Player, it: SeaData.Item, zone: number)
 		end
 	end
 	visual.Parent = character
+	if isTreasure(it) then
+		-- 보물을 든 사람은 멀리서도 보이게 몸 전체가 빛난다
+		local glow = Instance.new("Highlight")
+		glow.Name = "TreasureGlow"
+		glow.Adornee = character
+		glow.FillColor = Color3.fromRGB(255, 200, 60)
+		glow.FillTransparency = 0.55
+		glow.OutlineColor = Color3.fromRGB(255, 240, 180)
+		glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+		glow.Parent = visual
+		treasure.state = "carried"
+		treasure.holder = player
+		Remotes.Announce:FireAllClients("treasureTaken", { id = it.id, name = player.DisplayName })
+	end
 	carrying[player] = { item = it, zone = zone, visual = visual }
 	player:SetAttribute("Carrying", it.id)
 	setSpeed(player)
@@ -307,6 +341,17 @@ end
 local function dropCarry(player: Player)
 	local info = clearCarry(player)
 	local rootPart = rootOf(player)
+	if info and isTreasure(info.item) then
+		-- 보물은 사라지지 않는다. 떨어진 자리(몸이 없으면 제단)에 그대로 남는다.
+		if rootPart then
+			local spot = rootPart.Position + Vector3.new(rng:NextNumber(-3, 3), 0, rng:NextNumber(-3, 3))
+			placeTreasure(Vector3.new(spot.X, 0.5, spot.Z))
+		else
+			placeTreasure(TREASURE_ALTAR)
+		end
+		Remotes.Announce:FireAllClients("treasureDropped", { id = info.item.id, name = player.DisplayName })
+		return
+	end
 	if info and rootPart then
 		local spot = rootPart.Position + Vector3.new(rng:NextNumber(-3, 3), -2, rng:NextNumber(-3, 3))
 		placePickup(info.item, info.zone, Vector3.new(spot.X, 0.5, spot.Z), nil, DROPPED_LIFETIME)
@@ -323,7 +368,7 @@ local function deliver(player: Player)
 		return
 	end
 	local it = info.item
-	local amount = SeaData.reward(info.zone, it.rarity, session.production.cps)
+	local amount = if isTreasure(it) then SeaData.treasureReward(session.production.cps) else SeaData.reward(info.zone, it.rarity, session.production.cps)
 	local isNew = not session.state.found[it.id]
 	local tierBefore = SeaData.netTier(session.state.found)
 	if isNew then
@@ -333,6 +378,13 @@ local function deliver(player: Player)
 	api.earn(session, amount)
 	api.sync(player, session)
 	local tierAfter = SeaData.netTier(session.state.found)
+	if isTreasure(it) then
+		treasure.state = "claimed"
+		treasure.holder = nil
+		workspace:SetAttribute("TreasureWinner", player.DisplayName)
+		Remotes.Announce:FireAllClients("treasureClaimed", { id = it.id, name = player.DisplayName, amount = amount, isNew = isNew, userId = player.UserId })
+		return
+	end
 	Remotes.Announce:FireClient(player, "delivered", { id = it.id, amount = amount, isNew = isNew, tier = if tierAfter > tierBefore then tierAfter else nil })
 	if tierAfter > tierBefore then
 		Expedition.giveNet(player)
@@ -570,6 +622,165 @@ local function buildSea()
 	end)
 end
 
+-- ---------------------------------------------------------------- 오늘의 보물
+-- 하루에 한 번(한국 시간 저녁 8시부터 30분) 서버마다 하나만 나온다. 제단에서 주워 내 부지까지 가져가면 내 것.
+-- 바다 길에서는 뜰채에 맞으면 떨어뜨리고, 보물은 사라지지 않고 그 자리에 남아 다른 사람이 주울 수 있다.
+-- 상태는 workspace 속성으로 모두에게 알린다 (클라이언트가 남은 시간과 위치 안내를 그린다).
+local beamPart: BasePart? = nil
+local statusBoards: { BasePart } = {}
+local debugOffset = 0 -- Studio 테스트: 시계를 앞당긴다
+
+local function setBoardText(plank: BasePart, text: string)
+	for _, gui in plank:GetChildren() do
+		local label = gui:FindFirstChildOfClass("TextLabel")
+		if label then
+			label.Text = text
+		end
+	end
+end
+
+local function clearTreasureGround()
+	if treasure.removeGround then
+		local remove = treasure.removeGround
+		treasure.removeGround = nil
+		remove()
+	end
+	if beamPart then
+		beamPart:Destroy()
+		beamPart = nil
+	end
+end
+
+placeTreasure = function(position: Vector3)
+	clearTreasureGround()
+	local it = treasure.item
+	if not it then
+		return
+	end
+	treasure.state = "ground"
+	treasure.holder = nil
+	treasure.removeGround = placePickup(it, #SeaData.zones, position, function()
+		treasure.removeGround = nil
+		if beamPart then
+			beamPart:Destroy()
+			beamPart = nil
+		end
+	end)
+	-- 하늘로 솟는 빛기둥: 멀리서도 어디 있는지 보인다
+	local beam = part({
+		Name = "TreasureBeam",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(120, 3, 3),
+		CFrame = CFrame.new(position + Vector3.new(0, 60, 0)) * CFrame.Angles(0, 0, math.rad(90)),
+		Color = Color3.fromRGB(255, 210, 90),
+		Material = Enum.Material.Neon,
+		Transparency = 0.45,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+	})
+	beam.Parent = root
+	beamPart = beam
+end
+
+local function treasureTick()
+	local now = os.time() + debugOffset
+	local start, finish, it = SeaData.treasureWindow(now)
+	local live = now >= start and now < finish
+	if live and treasure.start ~= start then
+		-- 새 보물 시간이 시작됐다
+		treasure.start, treasure.finish, treasure.item = start, finish, it
+		workspace:SetAttribute("TreasureWinner", nil)
+		placeTreasure(TREASURE_ALTAR)
+		Remotes.Announce:FireAllClients("treasureSpawned", { id = it.id, left = finish - now })
+	elseif not live and (treasure.state == "ground" or treasure.state == "carried") then
+		-- 시간이 끝났는데 아무도 못 가져갔다
+		local lostItem = treasure.item
+		clearTreasureGround()
+		if treasure.holder then
+			clearCarry(treasure.holder)
+		end
+		treasure.state = "waiting"
+		treasure.holder = nil
+		if lostItem then
+			Remotes.Announce:FireAllClients("treasureExpired", { id = lostItem.id })
+		end
+	elseif not live and treasure.state == "claimed" then
+		treasure.state = "waiting"
+	end
+
+	-- 모두에게 보이는 상태 (시각은 진짜 서버 시각으로 바꿔서 보낸다)
+	local showItem: SeaData.Item = if live and treasure.item then treasure.item else it
+	workspace:SetAttribute("TreasureState", treasure.state)
+	workspace:SetAttribute("TreasureId", showItem.id)
+	workspace:SetAttribute("TreasureStart", start - debugOffset)
+	workspace:SetAttribute("TreasureEnd", finish - debugOffset)
+	workspace:SetAttribute("TreasureHolder", if treasure.holder then treasure.holder.DisplayName else nil)
+
+	-- 항구 간판
+	local name = showItem.name
+	local line
+	if treasure.state == "ground" then
+		line = "오늘의 보물 " .. name .. " · 깊은 바다 끝 제단에 나타났어요!"
+	elseif treasure.state == "carried" and treasure.holder then
+		line = treasure.holder.DisplayName .. "님이 " .. name .. " 들고 달리는 중!"
+	elseif treasure.state == "claimed" then
+		line = "오늘의 보물 주인: " .. tostring(workspace:GetAttribute("TreasureWinner"))
+	else
+		local wait = math.max(0, start - now)
+		line = string.format("오늘의 보물 %s · 저녁 8시 (%d:%02d:%02d 뒤)", name, wait // 3600, wait % 3600 // 60, wait % 60)
+	end
+	for _, plank in statusBoards do
+		setBoardText(plank, line)
+	end
+end
+
+startTreasure = function()
+	-- 깊은 바다 끝 제단
+	part({ Name = "TreasureAltar", Size = Vector3.new(10, 2, 10), CFrame = CFrame.new(TREASURE_ALTAR.X, 1, 0), Color = Color3.fromRGB(70, 66, 80), Material = Enum.Material.Slate }).Parent = root
+	part({ Name = "TreasureAltarTop", Size = Vector3.new(7, 0.6, 7), CFrame = CFrame.new(TREASURE_ALTAR.X, 2.3, 0), Color = Color3.fromRGB(240, 190, 70), Material = Enum.Material.Metal }).Parent = root
+	-- 간판은 빛기둥에 가리지 않게 제단 옆에 세운다
+	for _, z in { -19, -7 } do
+		part({ Name = "SignPost", Size = Vector3.new(0.6, 9, 0.6), CFrame = CFrame.new(TREASURE_ALTAR.X + 4, 4.5, z), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
+	end
+	board(CFrame.new(TREASURE_ALTAR.X + 4, 10, -13) * CFrame.Angles(0, math.rad(90), 0), "보물 제단 · 매일 저녁 8시", 13)
+	-- 상태 간판: 항구 도착 자리 앞, 바다 쪽 길 위에 높이
+	for _, z in { -1, 1 } do
+		part({ Name = "SignPost", Size = Vector3.new(0.6, 17, 0.6), CFrame = CFrame.new(SEA_X + 50, 8.5, z * 16), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
+	end
+	table.insert(statusBoards, board(CFrame.new(SEA_X + 50, 16.5, 0) * CFrame.Angles(0, math.rad(90), 0), "", 32))
+
+	if RunService:IsStudio() then
+		-- workspace:SetAttribute("DebugTreasure", 초): 그 초 뒤에 보물 시간이 시작되게 시계를 당긴다 (0이면 지금)
+		workspace:GetAttributeChangedSignal("DebugTreasure"):Connect(function()
+			local seconds = tonumber(workspace:GetAttribute("DebugTreasure"))
+			if seconds then
+				workspace:SetAttribute("DebugTreasure", nil)
+				local start = SeaData.treasureWindow(os.time())
+				debugOffset = start - os.time() - seconds
+				-- 진행 중인 보물은 치우고 처음부터
+				clearTreasureGround()
+				if treasure.holder then
+					clearCarry(treasure.holder)
+				end
+				treasure.state, treasure.holder, treasure.start = "waiting", nil, 0
+				treasureTick()
+			end
+		end)
+	end
+
+	task.spawn(function()
+		while true do
+			local ok, err = pcall(treasureTick)
+			if not ok then
+				warn("treasure:", err)
+			end
+			task.wait(1)
+		end
+	end)
+end
+
 -- ---------------------------------------------------------------- 시작
 -- deps = { sessionOf: (Player) -> Session?, earn: (Session, number) -> (), sync: (Player, Session) -> (), plotOf: (Player) -> Plot? }
 function Expedition.init(deps)
@@ -578,9 +789,17 @@ function Expedition.init(deps)
 	root.Name = "Sea"
 	root.Parent = workspace
 	buildSea()
+	startTreasure()
 
 	local function onCharacter(player: Player, character: Model)
-		clearCarry(player)
+		local info = carrying[player]
+		if info and isTreasure(info.item) then
+			-- 새 몸으로 바뀌면 보물은 제단으로 돌아간다
+			clearCarry(player)
+			placeTreasure(TREASURE_ALTAR)
+		else
+			clearCarry(player)
+		end
 		stunnedUntil[player] = nil
 		player:SetAttribute("Stunned", nil)
 		task.defer(Expedition.giveNet, player)
@@ -605,6 +824,10 @@ function Expedition.init(deps)
 		onPlayer(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		local info = carrying[player]
+		if info and isTreasure(info.item) then
+			dropCarry(player) -- 보물을 들고 나가면 그 자리에 떨어뜨린다
+		end
 		clearCarry(player)
 		carrying[player] = nil
 		stunnedUntil[player] = nil

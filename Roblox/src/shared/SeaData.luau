@@ -4,7 +4,7 @@
 -- 재료를 내 부지(냄비)까지 들고 오면 낙곱새를 받는다. 처음 가져온 재료는 도감에 올라간다.
 -- 한 구역의 재료를 다 모으면 뜰채가 한 단계 강해진다 (더 멀리, 더 세게 밀친다).
 
-export type Rarity = "common" | "rare" | "epic" | "legend"
+export type Rarity = "common" | "rare" | "epic" | "legend" | "treasure"
 export type Shape = "octopus" | "shrimp" | "crab" | "clam" | "fish"
 
 export type Item = {
@@ -36,6 +36,8 @@ SeaData.Rarity = {
 	rare = { name = "희귀", nameEn = "Rare", weight = 28, multiplier = 2, color = Color3.fromRGB(60, 140, 220) },
 	epic = { name = "아주 희귀", nameEn = "Epic", weight = 10, multiplier = 4, color = Color3.fromRGB(170, 80, 220) },
 	legend = { name = "전설", nameEn = "Legend", weight = 4, multiplier = 10, color = Color3.fromRGB(240, 170, 20) },
+	-- 하루 한 번만 나오는 보물 재료 (구역에서 뽑히지 않는다)
+	treasure = { name = "오늘의 보물", nameEn = "Daily Treasure", weight = 0, multiplier = 1, color = Color3.fromRGB(255, 90, 120) },
 }
 
 local function item(id: string, name: string, nameEn: string, rarity: Rarity, shape: Shape, r: number, g: number, b: number): Item
@@ -99,12 +101,45 @@ SeaData.zones = {
 	},
 } :: { Zone }
 
--- id로 재료와 구역 찾기
-SeaData.byId = {} :: { [string]: { item: Item, zone: number } }
+-- 오늘의 보물: 하루에 한 번, 저녁 8시(한국 시간)부터 30분 동안 서버마다 딱 하나 깊은 바다 끝 제단에 나타난다.
+-- 날마다 다른 보물이 돌아가며 나온다. 먼저 내 부지까지 가져간 사람만 받는다.
+SeaData.treasures = {
+	item("golden_giant_octopus", "황금 대왕 문어", "Golden Giant Octopus", "treasure", "octopus", 255, 190, 40),
+	item("dragon_king_crab", "용궁 킹크랩", "Dragon King Crab", "treasure", "crab", 220, 40, 60),
+	item("pearl_abalone", "진주 전복", "Pearl Abalone", "treasure", "clam", 245, 240, 255),
+	item("silver_hairtail", "은빛 갈치", "Silver Hairtail", "treasure", "fish", 220, 230, 240),
+} :: { Item }
+
+SeaData.Treasure = {
+	hourUtc = 11, -- 한국 시간 저녁 8시
+	window = 30 * 60, -- 나와 있는 시간 (초)
+	base = 50000,
+	seconds = 1200, -- 보상: max(base, 초당 생산 × seconds), 처음이면 ×3
+}
+
+-- 지금(유닉스 시각) 기준으로 진행 중이거나 다음에 올 보물 시간. 날마다 보물 종류가 바뀐다.
+function SeaData.treasureWindow(now: number): (number, number, Item)
+	local start = now - now % 86400 + SeaData.Treasure.hourUtc * 3600
+	if now >= start + SeaData.Treasure.window then
+		start += 86400
+	end
+	local day = start // 86400
+	return start, start + SeaData.Treasure.window, SeaData.treasures[day % #SeaData.treasures + 1]
+end
+
+function SeaData.treasureReward(cps: number): number
+	return math.max(SeaData.Treasure.base, cps * SeaData.Treasure.seconds)
+end
+
+-- id로 재료와 구역 찾기 (보물은 treasure = true, 구역은 깊은 바다로 친다)
+SeaData.byId = {} :: { [string]: { item: Item, zone: number, treasure: boolean? } }
 for z, zone in SeaData.zones do
 	for _, it in zone.items do
 		SeaData.byId[it.id] = { item = it, zone = z }
 	end
+end
+for _, it in SeaData.treasures do
+	SeaData.byId[it.id] = { item = it, zone = #SeaData.zones, treasure = true }
 end
 
 SeaData.totalItems = 0

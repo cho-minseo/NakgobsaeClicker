@@ -141,6 +141,22 @@ local timerChip = make("TextLabel", {
 local goldenIn: number? = nil
 local plazaIn: number? = nil
 
+-- 오늘의 보물 칩: 보물 시간 1시간 전부터, 그리고 보물이 나와 있는 동안 보인다 (아래 "오늘의 보물" 부분에서 채운다)
+local treasureChip = make("TextLabel", {
+	Name = "TreasureChip",
+	Size = UDim2.fromOffset(340, 32),
+	Position = UDim2.new(0, 14, 1, -192),
+	AnchorPoint = Vector2.new(0, 1),
+	BackgroundColor3 = C.cream,
+	FontFace = BODY_FONT,
+	TextSize = 16,
+	TextColor3 = C.ink,
+	RichText = true,
+	Text = "",
+	Visible = false,
+	Parent = gui,
+}, { corner(16), make("UIStroke", { Color = Color3.fromRGB(255, 90, 120), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
+
 local function clock(seconds: number): string
 	local s = math.max(0, math.ceil(seconds))
 	return string.format("%d:%02d", s // 60, s % 60)
@@ -210,7 +226,7 @@ local function applyLayout()
 		nowCompact = false
 	end
 	uiScale = if not nowCompact then 1 elseif size.Y < 420 then 0.62 else 0.72
-	for _, inst in { counterHolder, timerChip, frenzyChip } do
+	for _, inst in { counterHolder, timerChip, frenzyChip, treasureChip } do
 		scaleOf(inst).Scale = uiScale
 	end
 	-- 상점과 상점 버튼은 손가락으로 누르고 글을 읽어야 해서 덜 줄인다
@@ -226,7 +242,9 @@ local function applyLayout()
 		timerChip.Position = UDim2.new(0.5, 0, 0, y)
 		frenzyChip.AnchorPoint = Vector2.new(0.5, 0)
 		frenzyChip.Position = UDim2.new(0.5, 0, 0, y + 32 * s + 4)
-		toastTop = y + 2 * (32 * s + 4) + 4
+		treasureChip.AnchorPoint = Vector2.new(0.5, 0)
+		treasureChip.Position = UDim2.new(0.5, 0, 0, y + 2 * (32 * s + 4))
+		toastTop = y + 3 * (32 * s + 4) + 4
 		toggleHolder.AnchorPoint = Vector2.new(0, 0.5)
 		toggleHolder.Position = UDim2.new(0, 10, 0.42, 0)
 		storeHolder.AnchorPoint = Vector2.new(1, 0)
@@ -239,6 +257,8 @@ local function applyLayout()
 		timerChip.Position = UDim2.new(0, 14, 1, -112)
 		frenzyChip.AnchorPoint = Vector2.new(0, 1)
 		frenzyChip.Position = UDim2.new(0, 14, 1, -152)
+		treasureChip.AnchorPoint = Vector2.new(0, 1)
+		treasureChip.Position = UDim2.new(0, 14, 1, -192)
 		toastTop = 16
 		toggleHolder.AnchorPoint = Vector2.new(1, 1)
 		toggleHolder.Position = UDim2.new(1, -14, 1, -12)
@@ -1122,7 +1142,7 @@ local indexButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale
 
 local panelHolder = make("Frame", {
 	Name = "SeaIndex",
-	Size = UDim2.fromOffset(640, 440),
+	Size = UDim2.fromOffset(640, 520),
 	Position = UDim2.fromScale(0.5, 0.5),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	BackgroundColor3 = C.shadow,
@@ -1139,7 +1159,7 @@ local panelSub = text({ Parent = panel, Size = UDim2.new(1, -50, 0, 22), Positio
 panelSub.ZIndex = 21
 local closeButton = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, 0, 0, -4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.ink, Text = "X", ZIndex = 21, Parent = panel }, { corner(12) })
 
-local columns = make("Frame", { Name = "Zones", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -70), Position = UDim2.fromOffset(0, 70), ZIndex = 21, Parent = panel })
+local columns = make("Frame", { Name = "Zones", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 330), Position = UDim2.fromOffset(0, 70), ZIndex = 21, Parent = panel })
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = columns })
 local slotLabels: { [string]: { name: TextLabel, tag: TextLabel, face: Frame } } = {}
 local zoneTitles: { TextLabel } = {}
@@ -1159,10 +1179,23 @@ for z, zone in SeaData.zones do
 	end
 end
 
+-- 도감 맨 아래: 오늘의 보물 (날마다 바뀌는 4종)
+local treasureTitle = text({ Parent = panel, Size = UDim2.new(1, 0, 0, 24), Position = UDim2.fromOffset(0, 408), Font = TITLE_FONT, TextSize = 18, Text = "" })
+treasureTitle.ZIndex = 21
+local treasureRow = make("Frame", { Name = "Treasures", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), Position = UDim2.fromOffset(0, 436), ZIndex = 21, Parent = panel })
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = treasureRow })
+local treasureSlots: { [string]: { name: TextLabel, face: Frame } } = {}
+for k, it in SeaData.treasures do
+	local slot = make("Frame", { Name = it.id, Size = UDim2.new(0.25, -6, 1, 0), BackgroundColor3 = C.creamDark, LayoutOrder = k, ZIndex = 22, Parent = treasureRow }, { corner(10) })
+	local nameLabel = text({ Parent = slot, Size = UDim2.new(1, -12, 1, 0), Position = UDim2.fromOffset(6, 0), TextSize = 15, AlignX = Enum.TextXAlignment.Center, Text = "" })
+	nameLabel.ZIndex = 23
+	treasureSlots[it.id] = { name = nameLabel, face = slot }
+end
+
 local function refreshIndex()
 	local count = 0
 	for id in found do
-		if SeaData.byId[id] then
+		if SeaData.byId[id] and not SeaData.byId[id].treasure then
 			count += 1
 		end
 	end
@@ -1194,11 +1227,26 @@ local function refreshIndex()
 		zoneTitles[z].Text = T(zone.name, zone.nameEn) .. "  " .. have .. "/" .. #zone.items
 		zoneTitles[z].TextColor3 = if have == #zone.items then Color3.fromRGB(63, 138, 58) else C.ink
 	end
+	local haveTreasure = 0
+	for _, it in SeaData.treasures do
+		local slot = treasureSlots[it.id]
+		if found[it.id] then
+			haveTreasure += 1
+			slot.name.Text = T(it.name, it.nameEn)
+			slot.name.TextColor3 = Color3.fromRGB(200, 50, 90)
+			slot.face.BackgroundColor3 = Color3.fromRGB(255, 228, 234)
+		else
+			slot.name.Text = "???"
+			slot.name.TextColor3 = C.inkSoft
+			slot.face.BackgroundColor3 = C.creamDark
+		end
+	end
+	treasureTitle.Text = T("오늘의 보물 (매일 저녁 8시, 서버에 하나)  ", "Daily treasures (8 PM KST, one per server)  ") .. haveTreasure .. "/" .. #SeaData.treasures
 end
 
 local function fitPanel()
 	local size = gui.AbsoluteSize
-	panelScale.Scale = math.min(1, (size.X - 24) / 640, (size.Y - 24) / 440)
+	panelScale.Scale = math.min(1, (size.X - 24) / 640, (size.Y - 24) / 520)
 end
 indexButton.MouseButton1Click:Connect(function()
 	panelHolder.Visible = not panelHolder.Visible
@@ -1243,3 +1291,89 @@ end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeIndexButton)
 player:GetAttributeChangedSignal("DebugLayout"):Connect(placeIndexButton)
 placeIndexButton()
+
+-- ---------------------------------------------------------------- 오늘의 보물
+-- 서버가 workspace 속성(TreasureState · TreasureId · TreasureStart · TreasureEnd · TreasureHolder · TreasureWinner)으로 알려 준다.
+local PINK = '<font color="#D8325A">'
+
+local function treasureName(id: any): string
+	local entry = SeaData.byId[tostring(id)]
+	return if entry then T(entry.item.name, entry.item.nameEn) else "?"
+end
+
+local function longClock(seconds: number): string
+	local s = math.max(0, math.ceil(seconds))
+	if s >= 3600 then
+		return string.format("%d:%02d:%02d", s // 3600, s % 3600 // 60, s % 60)
+	end
+	return clock(s)
+end
+
+local function updateTreasureChip()
+	local state = workspace:GetAttribute("TreasureState")
+	local start = tonumber(workspace:GetAttribute("TreasureStart"))
+	local finish = tonumber(workspace:GetAttribute("TreasureEnd"))
+	if not state or not start or not finish then
+		treasureChip.Visible = false
+		return
+	end
+	local now = workspace:GetServerTimeNow()
+	local name = treasureName(workspace:GetAttribute("TreasureId"))
+	local holder = workspace:GetAttribute("TreasureHolder")
+	local text
+	if state == "ground" then
+		text = T("보물 " .. PINK .. name .. "</font> · 깊은 바다 끝 · ", "Treasure " .. PINK .. name .. "</font> · end of Deep Sea · ") .. clock(finish - now)
+	elseif state == "carried" then
+		if holder == player.DisplayName then
+			text = PINK .. T("보물을 내 부지로!", "Bring the treasure home!") .. "</font> · " .. clock(finish - now)
+		else
+			text = T(tostring(holder) .. "님이 보물을 들고 있어요 · ", tostring(holder) .. " has the treasure · ") .. clock(finish - now)
+		end
+	elseif state == "claimed" then
+		text = T("오늘의 보물 주인 ", "Today's treasure: ") .. PINK .. tostring(workspace:GetAttribute("TreasureWinner")) .. "</font>"
+	elseif start - now <= 3600 then
+		text = T("오늘의 보물 " .. PINK .. name .. "</font> · ", "Treasure " .. PINK .. name .. "</font> in ") .. longClock(start - now)
+	end
+	treasureChip.Visible = text ~= nil
+	treasureChip.Text = text or ""
+end
+task.spawn(function()
+	while true do
+		pcall(updateTreasureChip)
+		task.wait(0.25)
+	end
+end)
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if typeof(info) ~= "table" then
+		return
+	end
+	if kind == "treasureSpawned" then
+		local _, subLabel = toast(T("오늘의 보물 등장!", "Daily treasure!"), "", true, 8)
+		local name = treasureName(info.id)
+		countdown(subLabel, 8, function()
+			return T(name .. " · 깊은 바다 끝 제단 · 먼저 가져가면 내 것!", name .. " · altar at the end of the Deep Sea · first one home wins!")
+		end)
+		playSfx("golden")
+	elseif kind == "treasureTaken" then
+		if info.name == player.DisplayName then
+			toast(T("보물을 주웠어요!", "You got the treasure!"), T("내 부지까지 달려요 · 모두가 노려요", "Run home · everyone is after you"), true, 4)
+		else
+			toast(T(info.name .. "님이 보물을 주웠어요", info.name .. " grabbed the treasure"), T("바다 길에서 뜰채로 떨어뜨릴 수 있어요", "Knock it loose with your net on the sea road"), false, 4)
+		end
+		playSfx("golden")
+	elseif kind == "treasureDropped" then
+		toast(T("보물이 떨어졌어요!", "Treasure dropped!"), T(info.name .. "님이 놓쳤어요 · 빨리 주워요", info.name .. " lost it · grab it!"), true, 4)
+		playSfx("golden")
+	elseif kind == "treasureClaimed" then
+		if info.name == player.DisplayName then
+			toast(T("오늘의 보물은 내 것!", "The treasure is yours!"), treasureName(info.id) .. "  +" .. Format.number(info.amount, true) .. (if info.isNew then T(" (처음이라 ×3)", " (first ×3)") else ""), true, 6)
+			bumpCounter(1.25)
+		else
+			toast(T(info.name .. "님이 차지했어요", info.name .. " won it"), T("오늘의 보물 " .. treasureName(info.id) .. " · 내일 저녁 8시에 또 나와요", "Today's treasure · back tomorrow at 8 PM KST"), false, 5)
+		end
+		playSfx("win")
+	elseif kind == "treasureExpired" then
+		toast(T("보물이 바다로 돌아갔어요", "The treasure slipped away"), T("내일 저녁 8시에 다시 나와요", "Back tomorrow at 8 PM KST"), false, 4)
+	end
+end)
