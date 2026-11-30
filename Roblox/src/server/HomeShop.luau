@@ -36,11 +36,18 @@ end
 
 local function ladle(folder: Model, pot: BasePart)
 	-- 냄비 가장자리에 비스듬히 꽂힌 국자. 클라이언트가 냄비 가운데를 축으로 빙글빙글 돌린다.
+	-- 직접 만든 냄비 모델(PotVisual)이 있으면 그 모델의 윗면을 기준으로 한다 (클릭용 원통은 더 높고 투명하다).
 	local top = pot.Position + Vector3.new(0, pot.Size.X / 2, 0)
+	local visual = pot.Parent and pot.Parent:FindFirstChild("PotVisual")
+	if visual and visual:IsA("Model") then
+		local box, size = visual:GetBoundingBox()
+		top = box.Position + Vector3.new(0, size.Y / 2 - 0.6, 0) -- 국물 높이쯤
+	end
 	local handle = part(folder, {
 		Name = "Handle",
 		Size = Vector3.new(0.35, 6, 0.35),
-		CFrame = CFrame.new(top + Vector3.new(1.4, 2, 0)) * CFrame.Angles(0, 0, math.rad(25)),
+		-- 국자 머리가 국물에 살짝 잠기게: 손잡이 가운데를 국물 위 2.4칸, 바깥쪽 1.4칸에
+		CFrame = CFrame.new(top + Vector3.new(1.4, 2.4, 0)) * CFrame.Angles(0, 0, math.rad(25)),
 		Color = C.steel,
 		Material = Enum.Material.Metal,
 		CanCollide = false,

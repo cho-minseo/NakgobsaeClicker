@@ -7,6 +7,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameData = require(Shared.GameData)
 local Economy = require(Shared.Economy)
+local SeaData = require(Shared.SeaData)
 
 local PlayerData = {}
 
@@ -53,6 +54,10 @@ local function serialize(state: Economy.State)
 			table.insert(upgrades, upgrade.id)
 		end
 	end
+	local found = {}
+	for id in state.found do
+		table.insert(found, id)
+	end
 	return {
 		version = SAVE_VERSION,
 		savedAt = os.time(),
@@ -63,6 +68,8 @@ local function serialize(state: Economy.State)
 		playTime = state.playTime,
 		buildings = buildings,
 		upgrades = upgrades,
+		found = found,
+		speedLevel = state.speedLevel,
 	}
 end
 
@@ -85,6 +92,12 @@ local function deserialize(data): Economy.State
 	end
 	for i, upgrade in GameData.upgrades do
 		state.upgrades[i] = bought[upgrade.id] == true
+	end
+	state.speedLevel = math.clamp(math.floor(tonumber(data.speedLevel) or 0), 0, Economy.Speed.maxLevel)
+	for _, id in data.found or {} do
+		if SeaData.byId[id] then
+			state.found[id] = true
+		end
 	end
 	return state
 end

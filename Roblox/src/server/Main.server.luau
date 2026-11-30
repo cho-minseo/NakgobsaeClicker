@@ -11,6 +11,7 @@ local Remotes = require(Shared.Remotes)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
 local Golden = require(script.Parent.Golden)
+local Expedition = require(script.Parent.Expedition)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
@@ -72,6 +73,8 @@ local function snapshot(session: Session)
 		cps = cpsNow(session),
 		frenzy = session.frenzyLeft,
 		friendBoost = session.friendBoost,
+		found = s.found,
+		speedLevel = s.speedLevel,
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
 		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
 		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
@@ -105,6 +108,20 @@ local function teleportToPlot(player: Player, session: Session)
 		character:PivotTo(Plots.spawnCFrame(session.plot) + Vector3.new(0, 3, 0))
 	end
 end
+
+-- 식재료 원정 (바다 길) 시작
+Expedition.init({
+	sessionOf = function(player: Player)
+		return sessions[player]
+	end,
+	earn = earn,
+	sync = sync,
+	plotOf = Plots.of,
+	walkSpeedOf = function(player: Player): number
+		local session = sessions[player]
+		return Economy.walkSpeed(if session then session.state.speedLevel or 0 else 0)
+	end,
+})
 
 -- ---------------------------------------------------------------- 친구 부스트
 -- 친구 여부는 로블록스 서버에 물어봐야 해서 느리다. 한 번 물어본 짝은 기억해 둔다.
@@ -214,6 +231,13 @@ local function onPlayerAdded(player: Player)
 			if amount then
 				earn(session, amount)
 				sync(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugHarbor", true): 바다 항구로 보낸다
+		player:GetAttributeChangedSignal("DebugHarbor"):Connect(function()
+			if player:GetAttribute("DebugHarbor") then
+				player:SetAttribute("DebugHarbor", nil)
+				Expedition.toHarbor(player)
 			end
 		end)
 		-- player:SetAttribute("DebugOffline", 초): 그만큼 자리를 비웠다가 돌아온 것처럼 낙곱새를 받는다
@@ -405,6 +429,19 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 		recalc(session)
 		Plots.refresh(session.plot, state.buildings, true)
 		Remotes.Purchased:FireClient(player, "building", index)
+	elseif kind == "speed" then
+		local level = state.speedLevel or 0
+		if level >= Economy.Speed.maxLevel then
+			return
+		end
+		local cost = Economy.speedCost(level)
+		if state.cookies < cost then
+			return
+		end
+		state.cookies -= cost
+		state.speedLevel = level + 1
+		Expedition.refreshSpeed(player)
+		Remotes.Purchased:FireClient(player, "speed", state.speedLevel)
 	elseif kind == "upgrade" then
 		local upgrade = GameData.upgrades[index]
 		if not upgrade or not Economy.isUpgradeAvailable(state, index) or state.cookies < upgrade.cost then

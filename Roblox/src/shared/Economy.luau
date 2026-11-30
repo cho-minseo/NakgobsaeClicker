@@ -12,6 +12,8 @@ export type State = {
 	playTime: number,
 	buildings: { number }, -- GameData.buildings 순서대로 가진 개수
 	upgrades: { boolean }, -- GameData.upgrades 순서대로 샀는지
+	found: { [string]: boolean }, -- 바다 도감: 한 번이라도 가져온 재료 id
+	speedLevel: number, -- 달리기 신발 단계 (0부터)
 }
 
 export type Production = {
@@ -21,6 +23,15 @@ export type Production = {
 	clickCpsPercent: number,
 }
 
+-- 달리기 신발: 단계마다 걷는 속도 +2 (기본 16, 최대 10단계 = 36). 값은 단계마다 2.5배.
+Economy.Speed = { base = 16, step = 2, maxLevel = 10 }
+function Economy.walkSpeed(level: number): number
+	return Economy.Speed.base + Economy.Speed.step * math.clamp(level, 0, Economy.Speed.maxLevel)
+end
+function Economy.speedCost(level: number): number
+	return math.floor(200 * 2.5 ^ level)
+end
+
 function Economy.newState(): State
 	local buildings, upgrades = {}, {}
 	for i = 1, #GameData.buildings do
@@ -29,7 +40,7 @@ function Economy.newState(): State
 	for i = 1, #GameData.upgrades do
 		upgrades[i] = false
 	end
-	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades }
+	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0 }
 end
 
 function Economy.production(state: State): Production

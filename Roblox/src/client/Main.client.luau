@@ -362,6 +362,12 @@ do
 	end
 end
 
+-- 업그레이드 탭 맨 위: 달리기 신발 (낙곱새로 걷는 속도를 산다)
+local speedRow = makeRow(50)
+speedRow.button.MouseButton1Click:Connect(function()
+	Remotes.Buy:FireServer("speed", 0)
+end)
+
 local emptyUpgrades = text({ Parent = list, Size = UDim2.new(1, 0, 0, 60), Color = C.inkSoft, TextSize = 15, Wrapped = true, AlignX = Enum.TextXAlignment.Center, Text = T("지금 살 수 있는 업그레이드가 없어요.\n건물을 더 모아 보세요!", "No upgrades right now.\nCollect more buildings!") })
 emptyUpgrades.LayoutOrder = 999
 
@@ -426,7 +432,25 @@ local function refreshStore()
 		row.owned.Text = ""
 		styleRow(row, cookiesShown >= info.cost)
 	end
-	emptyUpgrades.Visible = tab == "upgrade" and not anyUpgrade
+	-- 달리기 신발
+	local level = state.speedLevel or 0
+	speedRow.button.Visible = tab == "upgrade"
+	speedRow.title.Text = T("달리기 신발 ", "Running Shoes ") .. "Lv." .. level
+	speedRow.owned.Text = ""
+	if level >= Economy.Speed.maxLevel then
+		speedRow.sub.Text = T("걷는 속도 " .. Economy.walkSpeed(level) .. " · 최고 단계", "Speed " .. Economy.walkSpeed(level) .. " · max level")
+		speedRow.price.Text = T("다 샀어요", "Maxed")
+		styleRow(speedRow, false)
+	else
+		local cost = Economy.speedCost(level)
+		speedRow.sub.Text = T("걷는 속도 ", "Speed ") .. Economy.walkSpeed(level) .. " → " .. Economy.walkSpeed(level + 1)
+		speedRow.price.Text = Format.number(cost) .. " " .. T(GameData.currencyName, "stew")
+		styleRow(speedRow, cookiesShown >= cost)
+	end
+	emptyUpgrades.Visible = false
+	if tab == "upgrade" and not anyUpgrade then
+		emptyUpgrades.Visible = true
+	end
 end
 
 buildingTab.MouseButton1Click:Connect(function()
@@ -590,7 +614,7 @@ refreshStore()
 -- 화면 맨 위 가운데에 잠깐 뜨는 카드. 금색 테두리, 톡 튀어나왔다가 사라진다.
 -- duration초 뒤에 저절로 닫히고, 돌려주는 함수를 부르면 바로 닫힌다.
 local toastSlots = {}
-local function toast(title: string, sub: string, gold: boolean, duration: number?): () -> ()
+local function toast(title: string, sub: string, gold: boolean, duration: number?): (() -> (), TextLabel)
 	local slot = 1
 	while toastSlots[slot] do
 		slot += 1
@@ -606,7 +630,7 @@ local function toast(title: string, sub: string, gold: boolean, duration: number
 	}, { corner(16) })
 	local face = make("Frame", { Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = C.cream, Parent = holder }, { corner(16) })
 	text({ Parent = face, Size = UDim2.new(1, -24, 0, 40), Position = UDim2.fromOffset(12, 6), Font = TITLE_FONT, TextSize = 28, AlignX = Enum.TextXAlignment.Center, Text = title, Color = if gold then Color3.fromRGB(196, 110, 0) else C.ink })
-	text({ Parent = face, Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 46), TextSize = 17, AlignX = Enum.TextXAlignment.Center, Text = sub, Color = C.inkSoft })
+	local subLabel = text({ Parent = face, Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 46), TextSize = 17, AlignX = Enum.TextXAlignment.Center, Text = sub, Color = C.inkSoft })
 	local scale = make("UIScale", { Scale = 0.6 * uiScale, Parent = holder })
 	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = uiScale }):Play()
 	local open = true
@@ -623,7 +647,22 @@ local function toast(title: string, sub: string, gold: boolean, duration: number
 		end)
 	end
 	task.delay(duration or 2.8, close)
-	return close
+	return close, subLabel
+end
+
+-- 알림 카드의 아랫줄을 1초마다 다시 써서 남은 시간을 센다 (카드가 닫히면 멈춘다)
+local function countdown(subLabel: TextLabel, seconds: number, line: (left: number) -> string)
+	task.spawn(function()
+		local endsAt = os.clock() + seconds
+		while subLabel.Parent do
+			local left = math.max(0, math.ceil(endsAt - os.clock()))
+			subLabel.Text = line(left)
+			if left <= 0 then
+				break
+			end
+			task.wait(0.25)
+		end
+	end)
 end
 
 -- "나타났어요" 알림은 황금 낙곱새가 떠 있는 동안 남아 있다가, 먹거나 사라지면 닫힌다.
@@ -656,13 +695,21 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, detail, lifetime)
 			closeSpawnNotice()
 		end
 		local where = WHERE[detail] or WHERE.entrance
-		closeSpawnNotice = toast(T("황금 낙곱새가 나타났어요!", "A golden stew appeared!"), T(where[1] .. "에 있어요 · " .. lifetime .. "초 안에 눌러요", "It's " .. where[2] .. " · click within " .. lifetime .. "s"), true, lifetime)
+		local close, subLabel = toast(T("황금 낙곱새가 나타났어요!", "A golden stew appeared!"), "", true, lifetime)
+		closeSpawnNotice = close
+		countdown(subLabel, lifetime, function(left)
+			return T(where[1] .. "에 있어요 · " .. left .. "초 남았어요", "It's " .. where[2] .. " · " .. left .. "s left")
+		end)
 	elseif kind == "plazaSpawned" then
 		plazaIn = 0
 		if closeSpawnNotice then
 			closeSpawnNotice()
 		end
-		closeSpawnNotice = toast(T("광장에 황금 낙곱새!", "Golden stew in the plaza!"), T("광장으로 달려가서 먼저 누르는 사람이 가져가요", "Run to the plaza, first to click wins"), true, lifetime)
+		local close, subLabel = toast(T("광장에 황금 낙곱새!", "Golden stew in the plaza!"), "", true, lifetime)
+		closeSpawnNotice = close
+		countdown(subLabel, lifetime, function(left)
+			return T("광장으로 달려가요! 먼저 누르면 내 것 · " .. left .. "초", "Run to the plaza! First click wins · " .. left .. "s")
+		end)
 	elseif kind == "plazaClaimed" then
 		if closeSpawnNotice then
 			closeSpawnNotice()
@@ -942,3 +989,257 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, amount, seconds)
 	playSfx("win")
 	bumpCounter(1.2)
 end)
+
+-- ---------------------------------------------------------------- 식재료 원정 · 바다 도감
+local SeaData = require(Shared.SeaData)
+local found: { [string]: boolean } = {}
+
+-- 뜰채에 맞으면 날아간다. 캐릭터는 내 화면이 움직이는 것이라 서버가 아니라 여기서 속도를 준다.
+Remotes.Knock.OnClientEvent:Connect(function(velocity: Vector3)
+	local character = player.Character
+	local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if rootPart and humanoid then
+		humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+		rootPart.AssemblyLinearVelocity = velocity
+	end
+end)
+
+-- 뜰채를 휘두르면 휙 소리
+local whoosh = make("Sound", { Name = "Sfx_whoosh", SoundId = "rbxassetid://15675024286", Volume = 0.6, Parent = SoundService })
+local function watchTool(tool: Instance)
+	if tool:IsA("Tool") and tool.Name == "뜰채" and not tool:GetAttribute("Hooked") then
+		tool:SetAttribute("Hooked", true)
+		tool.Activated:Connect(function()
+			local s = whoosh:Clone()
+			s.PlaybackSpeed = 0.9 + math.random() * 0.2
+			s.Parent = SoundService
+			s:Play()
+			s.Ended:Once(function()
+				s:Destroy()
+			end)
+		end)
+	end
+end
+local function watchCharacter(character: Model)
+	character.ChildAdded:Connect(watchTool)
+	for _, c in character:GetChildren() do
+		watchTool(c)
+	end
+end
+player.CharacterAdded:Connect(watchCharacter)
+if player.Character then
+	watchCharacter(player.Character)
+end
+
+-- 재료를 들고 있는 동안 뜨는 빨간 띠
+local carryBanner = make("TextLabel", {
+	Name = "CarryBanner",
+	Size = UDim2.fromOffset(420, 40),
+	Position = UDim2.new(0.5, 0, 1, -170),
+	AnchorPoint = Vector2.new(0.5, 1),
+	BackgroundColor3 = C.red,
+	FontFace = TITLE_FONT,
+	TextSize = 20,
+	TextColor3 = C.cream,
+	Visible = false,
+	Parent = gui,
+}, { corner(20) })
+local function itemLabel(id: string): string
+	local entry = SeaData.byId[id]
+	if not entry then
+		return id
+	end
+	local rarity = SeaData.Rarity[entry.item.rarity]
+	return T(entry.item.name, entry.item.nameEn) .. " · " .. T(rarity.name, rarity.nameEn)
+end
+-- 바다 길(싸움 구역) 범위. 서버 Expedition과 같은 값: 항구 끝(1060)부터 깊은 바다 끝(1450)까지
+local SEA_FIGHT_START, SEA_FIGHT_END = 1060, 1450
+local function updateCarryBanner()
+	local id = player:GetAttribute("Carrying")
+	if player:GetAttribute("Stunned") then
+		carryBanner.Visible = true
+		carryBanner.BackgroundColor3 = Color3.fromRGB(40, 34, 48)
+		carryBanner.TextColor3 = C.cream
+		carryBanner.Text = T("먹물에 미끄러졌어요! 잠깐 못 움직여요", "Slipped on ink! Can't move for a moment")
+	elseif id then
+		-- 바다 길(싸움 구역)에서만 빨갛게 경고하고, 항구·광장·부지(안전 구역)에서는 차분한 크림색으로
+		local character = player.Character
+		local rootPart = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local p = rootPart and rootPart.Position
+		local danger = p ~= nil and p.X > SEA_FIGHT_START and p.X < SEA_FIGHT_END and math.abs(p.Z) < 40
+		carryBanner.Visible = true
+		if danger then
+			carryBanner.BackgroundColor3 = C.red
+			carryBanner.TextColor3 = C.cream
+			carryBanner.Text = T("뺏길 수 있어요! 내 부지로  ", "Watch out! Bring it home  ") .. itemLabel(id)
+		else
+			carryBanner.BackgroundColor3 = C.cream
+			carryBanner.TextColor3 = C.ink
+			carryBanner.Text = T("안전 구역 · 내 부지로 가져가요  ", "Safe zone · bring it home  ") .. itemLabel(id)
+		end
+	else
+		carryBanner.Visible = false
+	end
+	scaleOf(carryBanner).Scale = uiScale
+end
+task.spawn(function()
+	while true do
+		task.wait(0.3)
+		if player:GetAttribute("Carrying") then
+			updateCarryBanner()
+		end
+	end
+end)
+player:GetAttributeChangedSignal("Carrying"):Connect(updateCarryBanner)
+player:GetAttributeChangedSignal("Stunned"):Connect(updateCarryBanner)
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if kind == "delivered" then
+		local name = itemLabel(info.id)
+		if info.isNew then
+			toast(T("새 재료 발견!", "New ingredient!"), name .. "  +" .. Format.number(info.amount, true) .. T(" (처음이라 ×3)", " (first time ×3)"), true, 4)
+		else
+			toast(T("재료 배달 완료", "Delivered"), name .. "  +" .. Format.number(info.amount, true), false)
+		end
+		playSfx("win")
+		bumpCounter(1.15)
+		if info.tier then
+			local tier = SeaData.NetTiers[info.tier]
+			toast(T("뜰채 " .. info.tier .. "단계!", "Net level " .. info.tier .. "!"), T("구역 도감 완성 · 밀치는 거리 " .. tier.range .. "칸", "Zone complete · reach " .. tier.range), true, 5)
+		end
+	elseif kind == "knocked" then
+		toast(T(tostring(info) .. "님 뜰채에 맞았어요", "Hit by " .. tostring(info)), T("들고 있던 재료를 떨어뜨렸어요", "You dropped your ingredient"), false)
+	elseif kind == "stunned" then
+		playSfx("tap")
+	end
+end)
+
+-- ---------- 바다 도감 화면
+local indexFace = card({ Name = "IndexToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -144, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+local indexHolder = indexFace.Parent :: Frame
+local indexButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("바다 도감", "Sea Index"), Parent = indexFace })
+
+local panelHolder = make("Frame", {
+	Name = "SeaIndex",
+	Size = UDim2.fromOffset(640, 440),
+	Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = C.shadow,
+	Visible = false,
+	ZIndex = 20,
+	Parent = gui,
+}, { corner(18) })
+local panelScale = make("UIScale", { Parent = panelHolder })
+local panel = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), BackgroundColor3 = C.cream, ZIndex = 20, Parent = panelHolder }, { corner(18) })
+make("UIPadding", { PaddingTop = UDim.new(0, 16), PaddingBottom = UDim.new(0, 16), PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18), Parent = panel })
+local panelTitle = text({ Parent = panel, Size = UDim2.new(1, -50, 0, 34), Font = TITLE_FONT, TextSize = 28, Text = "" })
+panelTitle.ZIndex = 21
+local panelSub = text({ Parent = panel, Size = UDim2.new(1, -50, 0, 22), Position = UDim2.fromOffset(0, 36), TextSize = 15, Color = C.inkSoft, Text = "" })
+panelSub.ZIndex = 21
+local closeButton = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, 0, 0, -4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.ink, Text = "X", ZIndex = 21, Parent = panel }, { corner(12) })
+
+local columns = make("Frame", { Name = "Zones", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -70), Position = UDim2.fromOffset(0, 70), ZIndex = 21, Parent = panel })
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = columns })
+local slotLabels: { [string]: { name: TextLabel, tag: TextLabel, face: Frame } } = {}
+local zoneTitles: { TextLabel } = {}
+for z, zone in SeaData.zones do
+	local col = make("Frame", { Name = zone.id, BackgroundTransparency = 1, Size = UDim2.new(1 / 3, -8, 1, 0), LayoutOrder = z, ZIndex = 21, Parent = columns })
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = col })
+	local title = text({ Parent = col, Size = UDim2.new(1, 0, 0, 26), Font = TITLE_FONT, TextSize = 20, Text = "" })
+	title.ZIndex = 22
+	zoneTitles[z] = title
+	for k, it in zone.items do
+		local slot = make("Frame", { Name = it.id, Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.creamDark, LayoutOrder = k, ZIndex = 22, Parent = col }, { corner(10) })
+		local nameLabel = text({ Parent = slot, Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 3), TextSize = 16, Text = "" })
+		nameLabel.ZIndex = 23
+		local tagLabel = text({ Parent = slot, Size = UDim2.new(1, -16, 0, 16), Position = UDim2.fromOffset(8, 24), TextSize = 12, Text = "" })
+		tagLabel.ZIndex = 23
+		slotLabels[it.id] = { name = nameLabel, tag = tagLabel, face = slot }
+	end
+end
+
+local function refreshIndex()
+	local count = 0
+	for id in found do
+		if SeaData.byId[id] then
+			count += 1
+		end
+	end
+	local tierIndex = SeaData.netTier(found)
+	local tier = SeaData.NetTiers[tierIndex]
+	panelTitle.Text = T("바다 도감  ", "Sea Index  ") .. count .. " / " .. SeaData.totalItems
+	panelSub.Text = T(
+		"뜰채 " .. tierIndex .. "단계 · 밀치는 거리 " .. tier.range .. "칸 · 구역 하나를 다 채우면 뜰채가 강해져요",
+		"Net level " .. tierIndex .. " · reach " .. tier.range .. " · complete a zone to upgrade"
+	)
+	for z, zone in SeaData.zones do
+		local have = 0
+		for _, it in zone.items do
+			local slot = slotLabels[it.id]
+			local rarity = SeaData.Rarity[it.rarity]
+			if found[it.id] then
+				have += 1
+				slot.name.Text = T(it.name, it.nameEn)
+				slot.name.TextColor3 = C.ink
+				slot.face.BackgroundColor3 = C.cream
+			else
+				slot.name.Text = "???"
+				slot.name.TextColor3 = C.inkSoft
+				slot.face.BackgroundColor3 = C.creamDark
+			end
+			slot.tag.Text = T(rarity.name, rarity.nameEn)
+			slot.tag.TextColor3 = rarity.color
+		end
+		zoneTitles[z].Text = T(zone.name, zone.nameEn) .. "  " .. have .. "/" .. #zone.items
+		zoneTitles[z].TextColor3 = if have == #zone.items then Color3.fromRGB(63, 138, 58) else C.ink
+	end
+end
+
+local function fitPanel()
+	local size = gui.AbsoluteSize
+	panelScale.Scale = math.min(1, (size.X - 24) / 640, (size.Y - 24) / 440)
+end
+indexButton.MouseButton1Click:Connect(function()
+	panelHolder.Visible = not panelHolder.Visible
+	if panelHolder.Visible then
+		fitPanel()
+		refreshIndex()
+	end
+	playSfx("tap", 0.05)
+end)
+closeButton.MouseButton1Click:Connect(function()
+	panelHolder.Visible = false
+	playSfx("tap", 0.05)
+end)
+
+Remotes.State.OnClientEvent:Connect(function(snapshot)
+	found = snapshot.found or {}
+	if panelHolder.Visible then
+		refreshIndex()
+	end
+end)
+
+-- 도감 버튼 자리: PC는 상점 버튼 왼쪽, 휴대폰은 상점 버튼 바로 아래
+local function placeIndexButton()
+	task.defer(function()
+		local s = if compact then 0.85 else 1
+		scaleOf(indexHolder).Scale = s
+		if compact then
+			indexHolder.AnchorPoint = Vector2.new(0, 0.5)
+			indexHolder.Position = UDim2.new(0, 10, 0.42, 50 * s)
+			carryBanner.Position = UDim2.new(0.5, 0, 0, toastTop)
+			carryBanner.AnchorPoint = Vector2.new(0.5, 0)
+		else
+			indexHolder.AnchorPoint = Vector2.new(1, 1)
+			indexHolder.Position = UDim2.new(1, -144, 1, -12)
+			carryBanner.Position = UDim2.new(0.5, 0, 1, -170)
+			carryBanner.AnchorPoint = Vector2.new(0.5, 1)
+		end
+		scaleOf(carryBanner).Scale = uiScale
+		fitPanel()
+	end)
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeIndexButton)
+player:GetAttributeChangedSignal("DebugLayout"):Connect(placeIndexButton)
+placeIndexButton()
