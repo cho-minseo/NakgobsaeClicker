@@ -113,6 +113,33 @@ local counterCps = text({ Parent = counter, Size = UDim2.new(1, -24, 0, 24), Pos
 local store = card({ Name = "Store", Size = UDim2.new(0, 340, 1, -150), Position = UDim2.new(1, -14, 0, 120), AnchorPoint = Vector2.new(1, 0), Depth = 6, Parent = gui })
 make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = store })
 
+-- 상점 열고 닫기: 상점 위 오른쪽 버튼. 닫으면 상점이 오른쪽 화면 밖으로 미끄러져 나간다.
+local storeHolder = store.Parent :: Frame
+local OPEN_POS = storeHolder.Position
+local CLOSED_POS = UDim2.new(1, storeHolder.Size.X.Offset + 20, 0, OPEN_POS.Y.Offset)
+local storeOpen = true
+local toggleFace = card({ Name = "StoreToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -14, 0, 70), AnchorPoint = Vector2.new(1, 0), Depth = 4, Parent = gui })
+local toggleButton = make("TextButton", {
+	Name = "Button",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	FontFace = TITLE_FONT,
+	TextSize = 18,
+	TextColor3 = C.ink,
+	Parent = toggleFace,
+})
+local function setStoreOpen(open: boolean)
+	storeOpen = open
+	toggleButton.Text = if open then T("상점 닫기", "Close shop") else T("상점 열기", "Open shop")
+	TweenService:Create(storeHolder, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = if open then OPEN_POS else CLOSED_POS,
+	}):Play()
+end
+toggleButton.MouseButton1Click:Connect(function()
+	setStoreOpen(not storeOpen)
+end)
+setStoreOpen(true)
+
 local function tabButton(name: string, label: string, x: number): TextButton
 	return make("TextButton", {
 		Name = name,

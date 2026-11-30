@@ -38,7 +38,7 @@ export type Plot = {
 	owner: Player?,
 	pot: BasePart,
 	click: ClickDetector,
-	sign: TextLabel,
+	signs: { TextLabel }, -- 간판 앞면·뒷면 글씨
 	slots: { Model },
 	stages: { number },
 }
@@ -217,14 +217,47 @@ local function buildPlot(index: number): Plot
 
 	local pot, click = buildPot(model, origin * CFrame.new(0, 0.5, 0))
 
+	-- 주인 이름 간판: 부지 입구 길 옆에 꽂힌 판자. 앞면은 광장 쪽, 뒷면은 부지 안쪽에서 읽힌다.
+	-- (예전에는 카메라를 따라 도는 말풍선 간판이라, 시작 자리 바로 뒤에서 화면 구석을 크게 가렸다.)
 	local signPost = part({
 		Name = "SignPost",
-		Size = Vector3.new(1, 8, 1),
-		CFrame = origin * CFrame.new(12, 4.5, -50),
+		Size = Vector3.new(0.8, 9, 0.8),
+		CFrame = origin * CFrame.new(9, 5, -62),
 		Color = COLORS.woodDark,
 	})
 	signPost.Parent = model
-	local sign = label(signPost, "빈 부지", UDim2.fromScale(10, 2.4), Vector3.new(0, 5.5, 0), 200)
+	local board = part({
+		Name = "SignBoard",
+		Size = Vector3.new(12, 2.8, 0.5),
+		CFrame = origin * CFrame.new(9, 10.6, -62),
+		Color = COLORS.woodDark,
+	})
+	board.Parent = model
+	local signs = {}
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 40
+		gui.LightInfluence = 0
+		gui.Parent = board
+		local text_ = Instance.new("TextLabel")
+		text_.Size = UDim2.new(1, -16, 1, -16)
+		text_.Position = UDim2.fromOffset(8, 8)
+		text_.BackgroundColor3 = COLORS.cream
+		text_.TextColor3 = COLORS.ink
+		text_.Font = Enum.Font.GothamBold
+		text_.TextScaled = true
+		text_.Text = "빈 부지"
+		text_.Parent = gui
+		Instance.new("UICorner", text_).CornerRadius = UDim.new(0.2, 0)
+		local pad = Instance.new("UIPadding", text_)
+		pad.PaddingLeft = UDim.new(0.05, 0)
+		pad.PaddingRight = UDim.new(0.05, 0)
+		pad.PaddingTop = UDim.new(0.1, 0)
+		pad.PaddingBottom = UDim.new(0.1, 0)
+		table.insert(signs, text_)
+	end
 
 	local spawn = Instance.new("Part")
 	spawn.Name = "Spawn"
@@ -252,7 +285,7 @@ local function buildPlot(index: number): Plot
 		owner = nil,
 		pot = pot,
 		click = click,
-		sign = sign,
+		signs = signs,
 		slots = slots,
 		stages = table.create(#GameData.buildings, 0),
 	}
@@ -406,7 +439,9 @@ function Plots.claim(player: Player): Plot?
 	for _, plot in plots do
 		if plot.owner == nil then
 			plot.owner = player
-			plot.sign.Text = ownerTitle(player)
+			for _, s in plot.signs do
+				s.Text = ownerTitle(player)
+			end
 			plot.model:SetAttribute("OwnerUserId", player.UserId)
 			player:SetAttribute("PlotIndex", plot.index)
 			return plot
@@ -419,7 +454,9 @@ function Plots.release(player: Player)
 	for _, plot in plots do
 		if plot.owner == player then
 			plot.owner = nil
-			plot.sign.Text = "빈 부지"
+			for _, s in plot.signs do
+				s.Text = "빈 부지"
+			end
 			plot.model:SetAttribute("OwnerUserId", nil)
 			for i in plot.slots do
 				plot.stages[i] = 0
