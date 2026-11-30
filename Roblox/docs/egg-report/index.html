@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>계란 훔치기 흥행 분석</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Gowun+Dodum&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+/* 레이아웃: 한 줄 읽기 칼럼 + 사진은 칼럼보다 살짝 넓게. 색은 낙곱새 HUD('동네 평상')에서: 크림 카드, 갈색 글씨, 고추장 빨강, 황금 노랑 */
+:root {
+  --bg: #fbf6ec;
+  --card: #fffdf8;
+  --ink: #3a2418;
+  --ink-soft: #7d6654;
+  --line: #e7d9c3;
+  --red: #c8361f;
+  --gold: #d98a00;
+  --gold-soft: #fff1cc;
+  --green: #3f8a3a;
+  --green-soft: #e4f2df;
+  --shadow: #d9c3a3;
+  --f-display: "Black Han Sans", "IBM Plex Sans KR", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --f-note: "Gowun Dodum", "IBM Plex Sans KR", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1d1712; --card: #2a211a; --ink: #f3e6d4; --ink-soft: #bba68f; --line: #44372b;
+    --red: #ff7a5c; --gold: #ffc24a; --gold-soft: #3d2f12; --green: #8fd185; --green-soft: #1f3320; --shadow: #120e0a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1d1712; --card: #2a211a; --ink: #f3e6d4; --ink-soft: #bba68f; --line: #44372b;
+  --red: #ff7a5c; --gold: #ffc24a; --gold-soft: #3d2f12; --green: #8fd185; --green-soft: #1f3320; --shadow: #120e0a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 16.5px;
+  line-height: 1.75;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 4rem;
+}
+.wrap { max-width: 980px; margin: 0 auto; }
+.col { max-width: 680px; margin: 0 auto; }
+
+h1, h2, h3 { font-family: var(--f-display); font-weight: 400; text-wrap: balance; line-height: 1.25; margin: 0; }
+p { margin: 0; }
+strong { font-weight: 700; }
+.soft { color: var(--ink-soft); }
+
+/* ---------- 머리 ---------- */
+header { padding-block: 3.5rem 2rem; }
+.kicker { font-size: 0.85rem; letter-spacing: 0.08em; color: var(--red); font-weight: 700; }
+h1 { font-size: clamp(2.2rem, 6vw, 3.6rem); margin-top: 0.4rem; }
+h1 .egg { color: var(--gold); }
+.lede { font-size: 1.15rem; margin-top: 1rem; }
+.meta { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin-top: 1.25rem; font-size: 0.88rem; color: var(--ink-soft); }
+.meta span { white-space: nowrap; }
+
+.loopline {
+  margin-top: 2rem;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem;
+  font-family: var(--f-display); font-size: clamp(1.05rem, 2.6vw, 1.35rem);
+}
+.loopline b { background: var(--card); border: 2px solid var(--ink); border-radius: 999px; padding: 0.15rem 0.85rem; font-weight: 400; }
+.loopline i { font-style: normal; color: var(--red); }
+
+/* ---------- 섹션 ---------- */
+section { padding-block: 3rem 0; }
+.sec-head { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1.5rem; }
+.sec-head .tag { font-size: 0.8rem; letter-spacing: 0.08em; color: var(--ink-soft); font-weight: 700; }
+h2 { font-size: clamp(1.7rem, 4vw, 2.3rem); }
+
+/* ---------- 사진 ---------- */
+figure { margin: 0; }
+.shot { display: block; width: 100%; border-radius: 12px; border: 2px solid var(--ink); background: var(--line); cursor: zoom-in; aspect-ratio: 1200 / 644; object-fit: cover; }
+.shot.tall { aspect-ratio: auto; }
+figcaption { font-family: var(--f-note); font-size: 0.92rem; color: var(--ink-soft); margin-top: 0.5rem; line-height: 1.55; }
+.pics { display: grid; gap: 1rem; margin-block: 1.25rem; }
+.pics.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.pics.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) {
+  .pics.two, .pics.three { grid-template-columns: 1fr; }
+}
+
+/* ---------- 한 바퀴 (순서가 의미 있음) ---------- */
+.steps { display: grid; gap: 2.5rem; }
+.step { display: grid; grid-template-columns: 3rem minmax(0, 1fr); gap: 0 1rem; }
+.step .n {
+  width: 3rem; height: 3rem; border-radius: 50%;
+  background: var(--gold-soft); border: 2px solid var(--gold); color: var(--ink);
+  font-family: var(--f-display); font-size: 1.4rem; display: grid; place-items: center;
+}
+.step h3 { font-size: 1.45rem; padding-top: 0.45rem; }
+.step .body { min-width: 0; display: grid; gap: 0.6rem; }
+.feel { font-family: var(--f-note); background: var(--card); border-left: 4px solid var(--gold); border-radius: 0 10px 10px 0; padding: 0.6rem 0.9rem; font-size: 0.98rem; }
+@media (max-width: 520px) { .step { grid-template-columns: 1fr; } .step .n { margin-bottom: 0.5rem; } }
+
+/* ---------- 흥행 이유 ---------- */
+.reasons { display: grid; gap: 3rem; }
+.reason { display: grid; gap: 0.7rem; }
+.reason h3 { font-size: 1.6rem; display: flex; gap: 0.6rem; align-items: baseline; }
+.reason h3 .no { color: var(--red); font-size: 1.1rem; min-width: 1.6rem; }
+.reason ul { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.35rem; }
+
+.zone-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.6rem; margin-block: 0.75rem; }
+.zone-strip .shot { aspect-ratio: 4 / 3; }
+@media (max-width: 520px) { .zone-strip { grid-template-columns: 1fr 1fr; } .zone-strip figure:last-child { grid-column: span 2; } }
+
+.money { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+.money th, .money td { text-align: left; padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.money th { font-size: 0.8rem; letter-spacing: 0.05em; color: var(--ink-soft); font-weight: 700; }
+.money td:first-child { white-space: nowrap; font-weight: 700; }
+.rbx { font-variant-numeric: tabular-nums; color: var(--gold); font-weight: 700; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+
+/* ---------- 적용안 ---------- */
+.plan { display: grid; gap: 0.9rem; }
+.idea {
+  background: var(--card); border: 2px solid var(--line); border-radius: 14px;
+  padding: 1rem 1.1rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.35rem 1rem;
+}
+.idea.done { border-color: var(--green); }
+.idea h3 { font-family: var(--f-body); font-weight: 700; font-size: 1.1rem; }
+.idea p { grid-column: 1 / -1; font-size: 0.97rem; }
+.idea .from { grid-column: 1 / -1; font-size: 0.85rem; color: var(--ink-soft); }
+.chips { display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: flex-end; align-items: start; }
+.chip { font-size: 0.78rem; font-weight: 700; border-radius: 999px; padding: 0.1rem 0.6rem; white-space: nowrap; border: 1.5px solid var(--line); color: var(--ink-soft); }
+.chip.ok { background: var(--green-soft); border-color: var(--green); color: var(--green); }
+.chip.lv { border-color: var(--ink-soft); }
+@media (max-width: 520px) { .idea { grid-template-columns: 1fr; } .chips { justify-content: flex-start; } }
+
+.split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-top: 1rem; }
+.zonecard { border-radius: 14px; padding: 1rem 1.1rem; border: 2px solid var(--ink); background: var(--card); }
+.zonecard h3 { font-size: 1.3rem; margin-bottom: 0.35rem; }
+.zonecard.safe h3 { color: var(--green); }
+.zonecard.fight h3 { color: var(--red); }
+@media (max-width: 560px) { .split { grid-template-columns: 1fr; } }
+
+ol.order { margin: 0; padding-left: 1.4rem; display: grid; gap: 0.6rem; }
+ol.order li::marker { font-family: var(--f-display); color: var(--red); }
+
+footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 0.85rem; color: var(--ink-soft); }
+
+/* ---------- 크게 보기 ---------- */
+dialog#zoom { border: 0; padding: 0; background: transparent; max-width: min(96vw, 1400px); }
+dialog#zoom::backdrop { background: rgba(10, 6, 4, 0.82); }
+dialog#zoom img { display: block; max-width: 100%; max-height: 88vh; border-radius: 10px; }
+dialog#zoom p { color: #f3e6d4; font-family: var(--f-note); margin-top: 0.5rem; }
+.shot:focus-visible, button:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="col">
+    <div class="kicker">로블록스 게임 분석 · 낙곱새 적용안</div>
+    <h1>계란 <span class="egg">훔치기</span>는<br>왜 손을 못 놓게 할까</h1>
+    <p class="lede">달려가서, 계란을 들고, 집으로 돌아온다. 하는 일은 단순하다. 그 위에 숫자 성장, 수집, 뺏고 뺏기기, 친구, 타이머가 겹겹이 쌓여 있다.</p>
+    <div class="meta">
+      <span>2026-11-30 작성</span>
+      <span>자료: 직접 플레이 영상 4분 13초</span>
+      <span>접속자·매출 같은 숫자 자료는 확인하지 않음</span>
+    </div>
+    <div class="loopline" aria-label="핵심 반복 구조">
+      <b>달리기</b><i>→</i><b>계란 줍기</b><i>→</i><b>들고 귀환</b><i>→</i><b>부화</b><i>→</i><b>돈</b><i>→</i><b>더 빨라지기</b><i>↺</i>
+    </div>
+  </header>
+
+  <!-- ================= 한 바퀴 ================= -->
+  <section class="col" id="loop">
+    <div class="sec-head">
+      <span class="tag">1 · 핵심 반복 구조</span>
+      <h2>한 바퀴는 이렇게 돈다</h2>
+    </div>
+
+    <div class="steps">
+      <div class="step">
+        <div class="n">1</div>
+        <div class="body">
+          <h3>내 부지에서 출발</h3>
+          <p>부지에는 상점, 러닝머신(속도 올리기), 농장, 업그레이드 판이 모여 있다. 화면 왼쪽 아래에는 <strong>속도 420B(×64)</strong>와 <strong>$16.9Qa</strong>가 크게 떠 있다.</p>
+          <figure><img class="shot" src="img/plot.jpg" alt="내 부지. 가운데 러닝머신, 오른쪽에 장착 펫 목록과 업그레이드 판, 아래에 광고 보상 버튼" loading="lazy"><figcaption>가운데가 러닝머신이다. 오른쪽에는 장착한 펫 목록(19/19)과 "업그레이드 레벨 12 → 13" 판이 있고, 아래에는 광고 보상 버튼이 있다.</figcaption></figure>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="n">2</div>
+        <div class="body">
+          <h3>구역을 지나 달린다</h3>
+          <p>긴 길을 따라 구역 이름과 배경이 계속 바뀐다. 빨라질수록 더 먼 구역에 닿고, 먼 구역일수록 좋은 계란이 있다.</p>
+          <div class="zone-strip">
+            <figure><img class="shot" src="img/zone-snow.jpg" alt="눈 구역" loading="lazy"><figcaption>Snow</figcaption></figure>
+            <figure><img class="shot" src="img/zone-gate.jpg" alt="도리이 문이 있는 구역" loading="lazy"><figcaption>문이 있는 초원</figcaption></figure>
+            <figure><img class="shot" src="img/zone-purple.jpg" alt="보라색 정글 구역" loading="lazy"><figcaption>보라 정글</figcaption></figure>
+          </div>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="n">3</div>
+        <div class="body">
+          <h3>계란을 줍는다</h3>
+          <p>구역마다 그 구역의 계란이 놓여 있다. 머리 위로 들어 올리면 돌아가는 길이 시작된다.</p>
+          <figure><img class="shot" src="img/egg-nest.jpg" alt="악마 구역의 계란 둥지" loading="lazy"><figcaption>악마 구역의 계란들. 줍는 순간 위쪽에 <strong>+20B</strong> 같은 속도 보상이 뜬다.</figcaption></figure>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="n">4</div>
+        <div class="body">
+          <h3>들고 돌아온다: 가장 위험한 시간</h3>
+          <p>화면 위에 <strong>"달리기!!"</strong>, 아래에 <strong>드롭</strong> 버튼이 뜨고, 화면 가장자리가 붉어진다. 이 길 위에서는 남이 내 계란을 뺏을 수 있다.</p>
+          <figure><img class="shot" src="img/carry.jpg" alt="계란을 머리에 이고 달리는 장면. 위에 달리기!! 아래에 드롭 버튼" loading="lazy"><figcaption>계란을 이고 달리는 중. 덫을 밟거나 방망이에 맞으면 계란을 잃는다.</figcaption></figure>
+          <p class="feel">긴장된다. 빨리 집에 가고 싶다.</p>
+        </div>
+      </div>
+
+      <div class="step">
+        <div class="n">5</div>
+        <div class="body">
+          <h3>부지에 도착 → 부화 → 돈</h3>
+          <p>집에 들어오면 <strong>"에그를 훔쳤어요!"</strong>가 뜬다. 계란이 펫으로 깨어나 농장에서 초당 수익을 낸다. 펫 머리 위로 <strong>+$1.9B, +$5B</strong>가 떠오르고, 게임을 꺼 둔 동안에도 돈이 쌓인다.</p>
+          <div class="pics two">
+            <figure><img class="shot" src="img/stolen.jpg" alt="부지에 돌아와 에그를 훔쳤어요 문구가 뜬 장면" loading="lazy"><figcaption>울타리 안으로 들어오는 순간 성공.</figcaption></figure>
+            <figure><img class="shot" src="img/farm.jpg" alt="농장. 오프라인에서 하루 $545T를 벌 수 있다는 문구" loading="lazy"><figcaption>"오프라인에서 $545T/일을 벌 수 있습니다!" 꺼 둬도 번다.</figcaption></figure>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 흥행 이유 ================= -->
+  <section class="col" id="why">
+    <div class="sec-head">
+      <span class="tag">2 · 흥행 이유</span>
+      <h2>사람을 붙잡는 일곱 가지 장치</h2>
+    </div>
+
+    <div class="reasons">
+      <article class="reason">
+        <h3><span class="no">①</span>숫자가 미친 듯이 커진다</h3>
+        <p>$16.9Qa가 몇 분 만에 $17Qa가 되고, 속도는 420B를 넘는다. 단위가 바뀌는 것 자체가 보상이다. 클리커 장르의 핵심 쾌감이고, 낙곱새도 이미 갖고 있다.</p>
+      </article>
+
+      <article class="reason">
+        <h3><span class="no">②</span>안전한 집, 위험한 길</h3>
+        <p>훔치기가 이 게임의 이름이지만 아무 데서나 뺏기는 건 아니다.</p>
+        <div class="split">
+          <div class="zonecard safe">
+            <h3>부지: 안전 구역</h3>
+            <p>상점, 러닝머신, 농장이 있는 내 부지는 아무도 못 건드린다. 쌓아 둔 펫과 돈은 절대 잃지 않는다.</p>
+          </div>
+          <div class="zonecard fight">
+            <h3>계란 존: 싸움 구역</h3>
+            <p>계란을 든 채 <strong>덫</strong>을 밟으면 약 5초 동안 기절한다. <strong>방망이</strong>로 맞으면 멀리 날아가고, 그 틈에 떨어진 계란을 남이 주워 간다.</p>
+          </div>
+        </div>
+        <p>잃을 수 있는 건 지금 들고 있는 계란 하나뿐이다. 뺏겨도 억울함이 작으니 "한 판 더"가 된다. 같은 길 위의 사람은 경쟁자이자 목표물이라서, 마주칠 때마다 사건이 생긴다.</p>
+      </article>
+
+      <article class="reason">
+        <h3><span class="no">③</span>친구를 데려오면 더 번다</h3>
+        <p>화면 왼쪽 아래에 <strong>"친구 부스트: +20%"</strong>가 늘 떠 있다. 친구와 같은 서버에서 하면 수익이 오르니, 플레이어가 스스로 친구를 불러온다. 광고비를 안 쓰고 사람이 늘어나는 장치다.</p>
+        <figure><img class="shot" src="img/boost-timer.jpg" alt="왼쪽 아래 친구 부스트 +20%, 오른쪽 아래 40초 안에 카운트다운" loading="lazy"><figcaption>왼쪽 아래 "친구 부스트: +20%", 오른쪽 아래 "40초 안에". 두 장치가 한 화면에 늘 보인다.</figcaption></figure>
+      </article>
+
+      <article class="reason">
+        <h3><span class="no">④</span>늘 보이는 카운트다운</h3>
+        <p>오른쪽 아래의 달·해 아이콘 옆 숫자가 "1분 20초 … 10초 안에"로 줄어든다. 시간이 되면 <strong>ROYAL EGG [NEW]</strong> 같은 특별 계란이 나온다. 곧 뭔가 나온다는 걸 알면 끄기 어렵다.</p>
+        <figure><img class="shot" src="img/royal-egg.jpg" alt="ROYAL EGG NEW 표시와 30초 안에 카운트다운" loading="lazy"><figcaption>"30초 안에" 옆에 새로 나타난 ROYAL EGG.</figcaption></figure>
+      </article>
+
+      <article class="reason">
+        <h3><span class="no">⑤</span>모으면 강해지는 도감</h3>
+        <ul>
+          <li>펫 인덱스는 구역별로 나뉜다. '마법의 숲'에만 8종이 있고, 전체 진행은 <strong>122/142</strong>처럼 보인다.</li>
+          <li>펫을 처음 부화시키면 돈과 속도를 준다. 닭 한 마리에 $100, 속도 +420.</li>
+          <li><strong>한 구역을 다 채우면 더 좋은 방망이</strong>를 준다. 사람을 더 멀리 날려서 계란을 더 잘 뺏는다.</li>
+          <li>그 밖에 같은 펫 3마리를 더 좋은 펫으로 합치는 <strong>퓨즈 머신</strong>이 있다.</li>
+        </ul>
+        <p>훔쳐서 모으면 강해지고, 강해지면 더 잘 훔친다. 모으는 이유와 싸우는 이유가 하나로 이어진다.</p>
+        <div class="pics two">
+          <figure><img class="shot tall" src="img/index.jpg" alt="펫 인덱스 마법의 숲 카테고리. 잠금 해제 122/142, 닭 보상 $100과 속도 +420" loading="lazy"><figcaption>펫 인덱스. 아래쪽 진행 막대와 오른쪽 "CLAIMED!" 보상.</figcaption></figure>
+          <figure><img class="shot" src="img/fuse-ui.jpg" alt="퓨즈 머신에서 합칠 펫을 고르는 화면" loading="lazy"><figcaption>퓨즈 머신. 같은 펫 3마리를 골라 합친다.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="reason">
+        <h3><span class="no">⑥</span>돈 버는 길이 여러 겹</h3>
+        <p>돈을 쓰는 사람에게는 고를 게 많고, 안 쓰는 사람도 광고로 수익이 난다.</p>
+        <div class="scroll">
+          <table class="money">
+            <thead><tr><th>종류</th><th>영상 속 예</th></tr></thead>
+            <tbody>
+              <tr><td>게임 패스</td><td>×2 성장 <span class="rbx">467 R$</span>, ×2 돈 <span class="rbx">299 R$</span></td></tr>
+              <tr><td>개발자 상품</td><td>×128 스피드 <span class="rbx">149 R$</span>, 계란 1·3·10·50개 묶음 <span class="rbx">99 ~ 3,499 R$</span>, 업그레이드 즉시 구매 <span class="rbx">2.9K R$</span></td></tr>
+              <tr><td>보상형 광고</td><td>"2× 달걀 성장 +5분 · 지금 시청하세요!"를 누르면 광고를 보고 보상을 받는다</td></tr>
+              <tr><td>꾸미기</td><td>트레일(달릴 때 꼬리 효과) 상점. 효과마다 스피드 배율이 붙는다</td></tr>
+              <tr><td>무료 미끼</td><td>부지 옆 "무료!" 보물상자</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="pics two">
+          <figure><img class="shot" src="img/shop.jpg" alt="상점. 계란 묶음 가격과 확률, ×2 성장·×2 돈 패스" loading="lazy"><figcaption>상점. 계란 등급 확률(39% ~ 0.5%)이 위에, 패스가 아래에 있다.</figcaption></figure>
+          <figure><img class="shot" src="img/ad.jpg" alt="보상형 광고 재생 화면" loading="lazy"><figcaption>보상형 광고 재생 중. 다 보면 성장 2배를 받는다.</figcaption></figure>
+          <figure><img class="shot" src="img/buy-prompt.jpg" alt="로벅스 구매 확인 창" loading="lazy"><figcaption>×128 스피드를 누르면 바로 뜨는 로벅스 구매 창.</figcaption></figure>
+          <figure><img class="shot" src="img/trail.jpg" alt="트레일 상점" loading="lazy"><figcaption>트레일 상점. 보기 좋은데 속도까지 올려 준다.</figcaption></figure>
+        </div>
+      </article>
+
+      <article class="reason">
+        <h3><span class="no">⑦</span>설명 없이 알아보는 화면</h3>
+        <p>왼쪽에 상점·인덱스·슬로우 모드, 오른쪽에 계란·펫 버튼이 있다. 모든 버튼이 크고 색이 강하다. 부지 안의 기계도 머리 위 이름표(퓨즈 머신 0/3, 판매)로 용도를 바로 알려 준다.</p>
+        <figure><img class="shot" src="img/fuse-sell.jpg" alt="퓨즈 머신과 판매 가판대" loading="lazy"><figcaption>"퓨즈 머신 0/3"과 빨간 "판매" 가판대. 글을 읽지 않아도 뭘 하는 곳인지 보인다.</figcaption></figure>
+      </article>
+    </div>
+  </section>
+
+  <!-- ================= 적용안 ================= -->
+  <section class="col" id="plan">
+    <div class="sec-head">
+      <span class="tag">3 · 낙곱새에 넣을 것</span>
+      <h2>우리 식으로 바꾸면</h2>
+    </div>
+    <p>규칙은 그대로 가져온다. 냄비, 가게, 건물, 낙곱새가 있는 <strong>부지는 안전 구역</strong>이다. 원정에서 들고 오는 재료만 <strong>바다 길(싸움 구역)</strong>에서 뺏길 수 있다.</p>
+
+    <div class="plan" style="margin-top:1.25rem">
+      <div class="idea done">
+        <h3>광장 황금 낙곱새 먼저 먹기</h3>
+        <div class="chips"><span class="chip ok">완료</span></div>
+        <p>두 명 이상 있으면 광장에 큰 황금 낙곱새가 떨어진다. 먼저 달려가 누른 사람이 갖는다. 잃는 쪽 손해는 없고, 얻는 쪽 기쁨은 크다.</p>
+        <div class="from">가져온 것: ② 뺏기 · ④ 타이머</div>
+      </div>
+      <div class="idea done">
+        <h3>친구 부스트</h3>
+        <div class="chips"><span class="chip ok">완료</span></div>
+        <p>같은 서버의 친구 1명당 생산 +10%, 최대 +30%. 낙곱새 카드에 "친구 부스트 +20%"로 보인다.</p>
+        <div class="from">가져온 것: ③ 바이럴</div>
+      </div>
+      <div class="idea done">
+        <h3>황금 낙곱새 카운트다운</h3>
+        <div class="chips"><span class="chip ok">완료</span></div>
+        <p>낙곱새 카드 위에 "황금 낙곱새 1:41 · 광장 2:10"이 늘 보이고, 나타나면 "지금!"으로 바뀐다.</p>
+        <div class="from">가져온 것: ④ 타이머</div>
+      </div>
+      <div class="idea">
+        <h3>게임 패스 2개 + 무료 상자</h3>
+        <div class="chips"><span class="chip lv">반나절</span><span class="chip">상품 등록 필요</span></div>
+        <p>×2 낙곱새, 자동 국자(가만히 있어도 클릭). 부지 옆 상자는 15분마다 열린다.</p>
+        <div class="from">가져온 것: ⑥ 수익 · ④ 타이머</div>
+      </div>
+      <div class="idea">
+        <h3>식재료 원정</h3>
+        <div class="chips"><span class="chip lv">2일 이상</span></div>
+        <p>광장 너머 바다 길을 달려가 낙지·곱창·새우를 잡아 머리에 이고 돌아오면 냄비에 넣어 큰 보너스를 받는다. 길 위에서만 뺏을 수 있다. 문어 먹물 덫을 밟으면 몇 초 기절하고, 뜰채로 밀쳐 떨어뜨릴 수 있다.</p>
+        <div class="from">가져온 것: ① 성장 · ② 안전한 집 + 위험한 길</div>
+      </div>
+      <div class="idea">
+        <h3>바다 도감</h3>
+        <div class="chips"><span class="chip lv">1~2일</span></div>
+        <p>갯벌, 앞바다, 깊은 바다 구역마다 재료 6~8종(돌문어, 왕곱창, 독도새우…). 처음 잡으면 보상을 주고, 한 구역을 다 채우면 더 멀리 밀치는 뜰채를 준다.</p>
+        <div class="from">가져온 것: ⑤ 모으기 → 강해지기</div>
+      </div>
+      <div class="idea">
+        <h3>보상형 광고</h3>
+        <div class="chips"><span class="chip lv">1~2일</span><span class="chip">광고 설정 필요</span></div>
+        <p>"광고 보고 10분 동안 생산 ×2" 버튼.</p>
+        <div class="from">가져온 것: ⑥ 수익</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="col" id="order">
+    <div class="sec-head">
+      <span class="tag">4 · 순서</span>
+      <h2>다음에 할 일</h2>
+    </div>
+    <ol class="order">
+      <li><strong>게임 패스 2개 + 무료 상자.</strong> 수익 구조의 뼈대를 만든다.</li>
+      <li><strong>식재료 원정 + 바다 도감.</strong> 둘은 한 덩어리다. 원정이 있어야 도감이 의미가 있고, 도감이 있어야 원정을 계속한다.</li>
+      <li><strong>보상형 광고.</strong> 돈을 안 쓰는 플레이어에게서도 수익을 낸다.</li>
+    </ol>
+  </section>
+
+  <footer class="col">사진은 직접 플레이한 영상에서 뽑았다. 다른 플레이어 이름이 보이는 순위표는 흐리게 처리했다.</footer>
+</div>
+
+<dialog id="zoom" aria-label="사진 크게 보기">
+  <img id="zoom-img" alt="">
+  <p id="zoom-cap"></p>
+</dialog>
+
+<script>
+(function () {
+  var dlg = document.getElementById('zoom');
+  var img = document.getElementById('zoom-img');
+  var cap = document.getElementById('zoom-cap');
+  document.querySelectorAll('.shot').forEach(function (el) {
+    el.tabIndex = 0;
+    function open() {
+      img.src = el.src;
+      img.alt = el.alt;
+      var fc = el.closest('figure') && el.closest('figure').querySelector('figcaption');
+      cap.textContent = fc ? fc.textContent : '';
+      if (dlg.showModal) dlg.showModal();
+    }
+    el.addEventListener('click', open);
+    el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } });
+  });
+  dlg.addEventListener('click', function () { dlg.close(); });
+})();
+</script>
+</body>
+</html>
