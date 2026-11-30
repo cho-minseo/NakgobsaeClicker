@@ -188,6 +188,16 @@ local function onPlayerAdded(player: Player)
 				sync(player, session)
 			end
 		end)
+		-- player:SetAttribute("DebugFresh", true): 처음 온 플레이어처럼 0부터 (이번 접속은 저장하지 않아 실제 기록은 그대로)
+		player:GetAttributeChangedSignal("DebugFresh"):Connect(function()
+			if player:GetAttribute("DebugFresh") then
+				session.canSave = false
+				session.state = Economy.newState()
+				recalc(session)
+				Plots.refresh(session.plot, session.state.buildings, false)
+				sync(player, session)
+			end
+		end)
 	end
 
 	player.CharacterAdded:Connect(function()

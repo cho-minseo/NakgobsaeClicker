@@ -150,12 +150,13 @@ end
 local store = card({ Name = "Store", Size = UDim2.new(0, 340, 1, -250), Position = UDim2.new(1, -14, 1, -66), AnchorPoint = Vector2.new(1, 1), Depth = 6, Parent = gui })
 make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = store })
 
--- 상점 열고 닫기: 상점 아래 오른쪽 버튼. 닫으면 상점이 오른쪽 화면 밖으로 미끄러져 나간다.
+-- 상점 열고 닫기 버튼. 닫으면 상점이 오른쪽 화면 밖으로 미끄러져 나간다.
 local storeHolder = store.Parent :: Frame
-local OPEN_POS = storeHolder.Position
-local CLOSED_POS = UDim2.new(1, storeHolder.Size.X.Offset + 20, OPEN_POS.Y.Scale, OPEN_POS.Y.Offset)
+local counterHolder = counter.Parent :: Frame
 local storeOpen = true
+local openPos, closedPos = storeHolder.Position, storeHolder.Position
 local toggleFace = card({ Name = "StoreToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -14, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+local toggleHolder = toggleFace.Parent :: Frame
 local toggleButton = make("TextButton", {
 	Name = "Button",
 	Size = UDim2.fromScale(1, 1),
@@ -165,17 +166,95 @@ local toggleButton = make("TextButton", {
 	TextColor3 = C.ink,
 	Parent = toggleFace,
 })
-local function setStoreOpen(open: boolean)
+local function setStoreOpen(open: boolean, instant: boolean?)
 	storeOpen = open
 	toggleButton.Text = if open then T("상점 닫기", "Close shop") else T("상점 열기", "Open shop")
-	TweenService:Create(storeHolder, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Position = if open then OPEN_POS else CLOSED_POS,
-	}):Play()
+	local goal = if open then openPos else closedPos
+	if instant then
+		storeHolder.Position = goal
+	else
+		TweenService:Create(storeHolder, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = goal }):Play()
+	end
 end
 toggleButton.MouseButton1Click:Connect(function()
 	setStoreOpen(not storeOpen)
 end)
-setStoreOpen(true)
+
+-- ---------------------------------------------------------------- 화면 크기에 맞춘 배치
+-- 넓은 화면(PC): 낙곱새 카드 왼쪽 아래, 상점 오른쪽 아래, 처음엔 상점을 연다.
+-- 좁은 화면(휴대폰): 왼쪽 아래는 이동 조이스틱, 오른쪽 아래는 점프 버튼 자리라 비운다.
+--   낙곱새 카드는 위쪽 가운데에 작게, 상점 버튼은 왼쪽 가운데, 상점은 처음엔 닫아 두고 열면 오른쪽에 화면 높이만큼.
+local compact: boolean? = nil
+local uiScale = 1
+local toastTop = 16
+
+local function scaleOf(inst: Instance): UIScale
+	local s = inst:FindFirstChild("LayoutScale")
+	if not s then
+		s = make("UIScale", { Name = "LayoutScale", Parent = inst })
+	end
+	return s :: UIScale
+end
+
+local function applyLayout()
+	local size = gui.AbsoluteSize
+	if size.X < 1 then
+		return
+	end
+	local nowCompact = size.X < 900 or size.Y < 520
+	-- Studio 테스트 전용: player:SetAttribute("DebugLayout", "phone" 또는 "pc")로 배치를 강제한다
+	local forced = if RunService:IsStudio() then player:GetAttribute("DebugLayout") else nil
+	if forced == "phone" then
+		nowCompact = true
+	elseif forced == "pc" then
+		nowCompact = false
+	end
+	uiScale = if not nowCompact then 1 elseif size.Y < 420 then 0.62 else 0.72
+	for _, inst in { counterHolder, timerChip, frenzyChip } do
+		scaleOf(inst).Scale = uiScale
+	end
+	-- 상점과 상점 버튼은 손가락으로 누르고 글을 읽어야 해서 덜 줄인다
+	local storeScale = if nowCompact then 0.85 else 1
+	scaleOf(storeHolder).Scale = storeScale
+	scaleOf(toggleHolder).Scale = storeScale
+	local s = uiScale
+	if nowCompact then
+		counterHolder.AnchorPoint = Vector2.new(0.5, 0)
+		counterHolder.Position = UDim2.new(0.5, 0, 0, 6)
+		local y = 6 + 92 * s + 4
+		timerChip.AnchorPoint = Vector2.new(0.5, 0)
+		timerChip.Position = UDim2.new(0.5, 0, 0, y)
+		frenzyChip.AnchorPoint = Vector2.new(0.5, 0)
+		frenzyChip.Position = UDim2.new(0.5, 0, 0, y + 32 * s + 4)
+		toastTop = y + 2 * (32 * s + 4) + 4
+		toggleHolder.AnchorPoint = Vector2.new(0, 0.5)
+		toggleHolder.Position = UDim2.new(0, 10, 0.42, 0)
+		storeHolder.AnchorPoint = Vector2.new(1, 0)
+		storeHolder.Size = UDim2.new(0, 340, 1 / storeScale, -16 / storeScale)
+		openPos = UDim2.new(1, -10, 0, 8)
+	else
+		counterHolder.AnchorPoint = Vector2.new(0, 1)
+		counterHolder.Position = UDim2.new(0, 14, 1, -12)
+		timerChip.AnchorPoint = Vector2.new(0, 1)
+		timerChip.Position = UDim2.new(0, 14, 1, -112)
+		frenzyChip.AnchorPoint = Vector2.new(0, 1)
+		frenzyChip.Position = UDim2.new(0, 14, 1, -152)
+		toastTop = 16
+		toggleHolder.AnchorPoint = Vector2.new(1, 1)
+		toggleHolder.Position = UDim2.new(1, -14, 1, -12)
+		storeHolder.AnchorPoint = Vector2.new(1, 1)
+		storeHolder.Size = UDim2.new(0, 340, 1, -250)
+		openPos = UDim2.new(1, -14, 1, -66)
+	end
+	closedPos = UDim2.new(1, 340 * storeScale + 30, openPos.Y.Scale, openPos.Y.Offset)
+	-- 처음이거나 화면 종류가 바뀌면: PC는 열고, 휴대폰은 닫고 시작
+	local open = if compact ~= nowCompact then not nowCompact else storeOpen
+	compact = nowCompact
+	setStoreOpen(open, true)
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+player:GetAttributeChangedSignal("DebugLayout"):Connect(applyLayout)
+task.defer(applyLayout)
 
 local function tabButton(name: string, label: string, x: number): TextButton
 	return make("TextButton", {
@@ -444,6 +523,10 @@ local function floatText(amount: number)
 		Text = "+" .. Format.number(amount, true),
 	})
 	make("UIStroke", { Color = C.redDark, Thickness = 2.5, Parent = label })
+	-- 톡 튀어나오며 살짝 기울어진 채 떠오른다
+	label.Rotation = math.random(-12, 12)
+	local pop = make("UIScale", { Scale = 0.4, Parent = label })
+	TweenService:Create(pop, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.15 }):Play()
 	local info = TweenInfo.new(0.9, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 	TweenService:Create(label, info, { Position = label.Position - UDim2.fromOffset(0, 70), TextTransparency = 1 }):Play()
 	task.delay(0.9, label.Destroy, label)
@@ -516,7 +599,7 @@ local function toast(title: string, sub: string, gold: boolean, duration: number
 	local holder = make("Frame", {
 		Name = "Toast",
 		Size = UDim2.fromOffset(380, 84),
-		Position = UDim2.new(0.5, 0, 0, 16 + (slot - 1) * 92),
+		Position = UDim2.new(0.5, 0, 0, toastTop + (slot - 1) * 92 * uiScale),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundColor3 = if gold then Color3.fromRGB(244, 168, 20) else C.shadow,
 		Parent = gui,
@@ -524,8 +607,8 @@ local function toast(title: string, sub: string, gold: boolean, duration: number
 	local face = make("Frame", { Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = C.cream, Parent = holder }, { corner(16) })
 	text({ Parent = face, Size = UDim2.new(1, -24, 0, 40), Position = UDim2.fromOffset(12, 6), Font = TITLE_FONT, TextSize = 28, AlignX = Enum.TextXAlignment.Center, Text = title, Color = if gold then Color3.fromRGB(196, 110, 0) else C.ink })
 	text({ Parent = face, Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 46), TextSize = 17, AlignX = Enum.TextXAlignment.Center, Text = sub, Color = C.inkSoft })
-	local scale = make("UIScale", { Scale = 0.6, Parent = holder })
-	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	local scale = make("UIScale", { Scale = 0.6 * uiScale, Parent = holder })
+	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = uiScale }):Play()
 	local open = true
 	local function close()
 		if not open then
@@ -568,12 +651,14 @@ end)
 
 Remotes.Announce.OnClientEvent:Connect(function(kind, detail, lifetime)
 	if kind == "plotSpawned" then
+		goldenIn = 0 -- 서버 값이 오기 전에 타이머를 바로 "지금!"으로
 		if closeSpawnNotice then
 			closeSpawnNotice()
 		end
 		local where = WHERE[detail] or WHERE.entrance
 		closeSpawnNotice = toast(T("황금 낙곱새가 나타났어요!", "A golden stew appeared!"), T(where[1] .. "에 있어요 · " .. lifetime .. "초 안에 눌러요", "It's " .. where[2] .. " · click within " .. lifetime .. "s"), true, lifetime)
 	elseif kind == "plazaSpawned" then
+		plazaIn = 0
 		if closeSpawnNotice then
 			closeSpawnNotice()
 		end
@@ -588,3 +673,247 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, detail, lifetime)
 		end
 	end
 end)
+
+-- ---------------------------------------------------------------- 손맛: 소리와 튀는 효과
+-- 소리는 Roblox가 직접 올린 공식 효과음(Roblox_UI_…)이라 따로 업로드하지 않아도 어느 게임에서나 쓸 수 있다.
+local SoundService = game:GetService("SoundService")
+local SFX = {
+	pop = { id = 15675055424, volume = 0.5 }, -- 냄비 누를 때: Roblox_UI_Cute_Pop
+	buy = { id = 15675059323, volume = 0.6 }, -- 살 때: Roblox_UI_Bright_Click
+	tap = { id = 15675032796, volume = 0.4 }, -- 상점 버튼: Roblox_UI_Small_Click
+	golden = { id = 15675085146, volume = 0.7 }, -- 황금 낙곱새 등장: Roblox_UI_Indicator
+	win = { id = 15675043410, volume = 0.7 }, -- 황금 낙곱새 먹음 · 가게 단계 올라감: Roblox_UI_Tonal_Stinger
+}
+local sfxTemplates = {}
+for name, info in SFX do
+	sfxTemplates[name] = make("Sound", { Name = "Sfx_" .. name, SoundId = "rbxassetid://" .. info.id, Volume = info.volume, Parent = SoundService })
+end
+-- 같은 소리가 겹쳐도 끊기지 않게 복사해서 튼다. pitch를 조금씩 흔들어 반복해도 덜 질리게.
+local function playSfx(name: string, pitchJitter: number?)
+	local template = sfxTemplates[name]
+	if not template then
+		return
+	end
+	local sound = template:Clone()
+	sound.PlaybackSpeed = 1 + (math.random() * 2 - 1) * (pitchJitter or 0)
+	sound.Parent = SoundService
+	sound:Play()
+	sound.Ended:Once(function()
+		sound:Destroy()
+	end)
+	task.delay(5, function()
+		if sound.Parent then
+			sound:Destroy()
+		end
+	end)
+end
+
+-- 낙곱새 카드가 톡 커졌다 돌아온다 (돈이 들어온 느낌)
+local counterBump = make("UIScale", { Name = "Bump", Parent = counter })
+local function bumpCounter(size: number)
+	counterBump.Scale = size
+	TweenService:Create(counterBump, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+end
+
+-- 냄비에서 국물 방울이 튄다. 내 화면에서만 만드는 효과라 서버·네트워크를 쓰지 않는다.
+local splash: ParticleEmitter? = nil
+local function potSplash()
+	local pot = myPot()
+	if not pot then
+		return
+	end
+	if not splash or not splash.Parent or splash.Parent.Parent ~= pot then
+		-- 냄비 원통은 옆으로 눕혀 세운 모양이라 부품 기준 위쪽이 실제로는 옆이다. 월드 기준으로 냄비 위에 똑바로 둔다.
+		local attach = make("Attachment", { Name = "SplashPoint", Parent = pot })
+		attach.WorldCFrame = CFrame.new(pot.Position + Vector3.new(0, pot.Size.X / 2 + 0.5, 0))
+		splash = make("ParticleEmitter", {
+			Name = "Splash",
+			Enabled = false,
+			Color = ColorSequence.new(Color3.fromRGB(220, 60, 30), Color3.fromRGB(255, 150, 60)),
+			Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0.1) }),
+			Lifetime = NumberRange.new(0.45, 0.7),
+			Speed = NumberRange.new(10, 16),
+			SpreadAngle = Vector2.new(35, 35),
+			Acceleration = Vector3.new(0, -45, 0),
+			EmissionDirection = Enum.NormalId.Top,
+			LightEmission = 0.2,
+			Parent = attach,
+		})
+	end
+	(splash :: ParticleEmitter):Emit(7)
+end
+
+Remotes.Clicked.OnClientEvent:Connect(function()
+	playSfx("pop", 0.12)
+	potSplash()
+	bumpCounter(1.06)
+end)
+
+-- 가게 단계가 올라가면 소리를 하나 더. 서버는 "샀다" 알림을 먼저 보내고 새 상태를 그 뒤에 보내므로,
+-- 알림을 받은 순간의 단계가 산 직전 단계다.
+local function stageNow(index: number): number
+	return state and state.buildings and Economy.stageOf(state.buildings[index] or 0) or 0
+end
+Remotes.Purchased.OnClientEvent:Connect(function(kind, index)
+	if kind == "building" and typeof(index) == "number" then
+		local before = stageNow(index)
+		task.delay(0.15, function()
+			if stageNow(index) > before then
+				playSfx("win")
+			end
+		end)
+	end
+	playSfx("buy", 0.05)
+	bumpCounter(1.1)
+end)
+Remotes.Golden.OnClientEvent:Connect(function()
+	playSfx("win")
+	bumpCounter(1.15)
+end)
+Remotes.Announce.OnClientEvent:Connect(function(kind)
+	if kind == "plotSpawned" or kind == "plazaSpawned" then
+		playSfx("golden")
+	end
+end)
+
+-- 상점 안의 작은 버튼(탭, ×1/×10/×100, 열고 닫기)은 짧은 딸깍 소리
+for _, button in gui:GetDescendants() do
+	if button:IsA("TextButton") and not button.Name:match("^Row") then
+		button.MouseButton1Click:Connect(function()
+			playSfx("tap", 0.05)
+		end)
+	end
+end
+
+-- ---------------------------------------------------------------- 처음 30초 안내
+-- 건물이 하나도 없는 새 플레이어에게만 보인다 (저장에 따로 기록하지 않고 진행 상황으로 판단).
+--  1) 냄비 위에 "눌러요!" 화살표
+--  2) 자동 국자 살 돈이 모이면 상점을 열고 국자 줄을 반짝반짝
+--  3) 첫 건물을 사면 한 번 칭찬하고 끝
+local LADLE = 1
+local tutorialArrow: BillboardGui? = nil
+local ladleGlow: UIStroke? = nil
+local tutorialDone = false
+local openedForTutorial = false
+
+local function totalBuildings(): number
+	local n = 0
+	for _, count in (state and state.buildings) or {} do
+		n += count
+	end
+	return n
+end
+
+local function showArrow(pot: BasePart)
+	if tutorialArrow and tutorialArrow.Parent then
+		return
+	end
+	local billboard = make("BillboardGui", {
+		Name = "TutorialArrow",
+		Adornee = pot,
+		Size = UDim2.fromOffset(190, 86),
+		-- 천막(약 10칸 높이) 아래, 냄비 바로 위
+		StudsOffset = Vector3.new(0, 5.2, 0),
+		AlwaysOnTop = false,
+		LightInfluence = 0,
+		ResetOnSpawn = false,
+		-- 3D 말풍선은 ScreenGui 안에서는 안 그려진다. PlayerGui에 바로 둔다.
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	local bubble = card({ Name = "Bubble", Size = UDim2.new(1, 0, 0, 48), Parent = billboard })
+	text({ Parent = bubble, Font = TITLE_FONT, TextSize = 20, AlignX = Enum.TextXAlignment.Center, Text = T("냄비를 눌러요!", "Click the pot!") })
+	text({ Parent = billboard, Name = "Arrow", Size = UDim2.new(1, 0, 0, 36), Position = UDim2.fromOffset(0, 46), Font = TITLE_FONT, TextSize = 34, Color = C.red, AlignX = Enum.TextXAlignment.Center, Text = "▼" })
+	tutorialArrow = billboard
+	-- 위아래로 통통
+	TweenService:Create(billboard, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { StudsOffset = Vector3.new(0, 6.2, 0) }):Play()
+end
+
+local function hideArrow()
+	if tutorialArrow then
+		tutorialArrow:Destroy()
+		tutorialArrow = nil
+	end
+end
+
+local function setLadleGlow(on: boolean)
+	local row = buildingRows[LADLE]
+	if on and not ladleGlow and row then
+		ladleGlow = make("UIStroke", { Color = Color3.fromRGB(244, 168, 20), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = row.button })
+		TweenService:Create(ladleGlow :: UIStroke, TweenInfo.new(0.45, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Thickness = 5 }):Play()
+	elseif not on and ladleGlow then
+		ladleGlow:Destroy()
+		ladleGlow = nil
+	end
+end
+
+local function updateTutorial()
+	if tutorialDone or not state then
+		return
+	end
+	if totalBuildings() > 0 then
+		tutorialDone = true
+		hideArrow()
+		setLadleGlow(false)
+		if openedForTutorial or state.totalBaked < 1000 then
+			-- 이번 접속에서 첫 건물을 산 새 플레이어에게만
+			toast(T("국자가 대신 저어 줘요!", "The ladle stirs for you!"), T("건물을 모아 내 가게를 키워 봐요", "Collect buildings to grow your shop"), true, 4)
+		end
+		return
+	end
+	local pot = myPot()
+	local ladleCost = Economy.buildingCost(LADLE, 0, 1)
+	if cookiesShown >= ladleCost then
+		hideArrow()
+		setLadleGlow(true)
+		if not storeOpen then
+			openedForTutorial = true
+			setStoreOpen(true)
+		end
+	else
+		setLadleGlow(false)
+		if pot then
+			showArrow(pot)
+		end
+	end
+end
+
+task.spawn(function()
+	while true do
+		-- 건물이 다시 0개가 되는 건 Studio의 "처음부터" 테스트뿐이지만, 그때도 안내가 다시 보이게
+		if tutorialDone and state and totalBuildings() == 0 then
+			tutorialDone = false
+		end
+		updateTutorial()
+		task.wait(0.25)
+	end
+end)
+
+-- ---------------------------------------------------------------- 내 부지로 순간이동한 뒤 카메라 돌리기
+-- 서버가 캐릭터를 부지 시작 자리(냄비를 보는 방향)로 옮겨도 카메라는 예전 방향을 그대로 본다.
+-- 그러면 처음 들어온 사람이 냄비 대신 광장을 보게 되니, 도착하면 캐릭터 등 뒤에서 냄비 쪽을 보게 돌려 준다.
+local function faceMyPotOnArrival(character: Model)
+	task.spawn(function()
+		local root = character:WaitForChild("HumanoidRootPart", 10) :: BasePart?
+		if not root then
+			return
+		end
+		for _ = 1, 60 do
+			local pot = myPot()
+			if pot and (root.Position - pot.Position).Magnitude < 45 then
+				task.wait(0.1)
+				local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+				if look.Magnitude < 0.1 then
+					return
+				end
+				look = look.Unit
+				workspace.CurrentCamera.CFrame = CFrame.lookAt(root.Position - look * 14 + Vector3.new(0, 7, 0), root.Position + look * 8)
+				return
+			end
+			task.wait(0.1)
+		end
+	end)
+end
+player.CharacterAdded:Connect(faceMyPotOnArrival)
+if player.Character then
+	faceMyPotOnArrival(player.Character)
+end
