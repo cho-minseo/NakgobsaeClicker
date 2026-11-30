@@ -917,3 +917,28 @@ player.CharacterAdded:Connect(faceMyPotOnArrival)
 if player.Character then
 	faceMyPotOnArrival(player.Character)
 end
+
+-- ---------------------------------------------------------------- 자리 비운 사이 번 낙곱새
+local function awayText(seconds: number): (string, string)
+	local hours = seconds // 3600
+	local minutes = (seconds % 3600) // 60
+	if hours > 0 then
+		return hours .. "시간 " .. minutes .. "분", hours .. "h " .. minutes .. "m"
+	end
+	return minutes .. "분", minutes .. "m"
+end
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, amount, seconds)
+	if kind ~= "offline" then
+		return
+	end
+	local ko, en = awayText(seconds)
+	toast(
+		T("자리 비운 " .. ko .. " 동안", "While you were away for " .. en),
+		T("+" .. Format.number(amount, true) .. " 낙곱새를 끓여 놨어요", "+" .. Format.number(amount, true) .. " stew was cooked"),
+		true,
+		6
+	)
+	playSfx("win")
+	bumpCounter(1.2)
+end)

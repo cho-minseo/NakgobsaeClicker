@@ -22,6 +22,10 @@ local PLAZA_GOLDEN_LIFETIME = 20
 -- 친구 부스트: 같은 서버에 있는 로블록스 친구 1명당 생산 +10%, 최대 +30%
 local FRIEND_BOOST_EACH = 0.1
 local FRIEND_BOOST_MAX = 0.3
+-- 꺼 둔 동안 벌기: 자리를 비운 시간 × 초당 생산의 절반. 최대 8시간까지, 1분 미만은 없음.
+local OFFLINE_RATE = 0.5
+local OFFLINE_MAX_SECONDS = 8 * 3600
+local OFFLINE_MIN_SECONDS = 60
 
 type Session = {
 	state: Economy.State,
@@ -136,6 +140,21 @@ local function refreshFriendBoosts()
 	end
 end
 
+-- 자리 비운 동안 번 낙곱새를 준다. 황금 낙곱새·친구 부스트는 빼고 기본 생산으로만 센다.
+local function grantOffline(player: Player, session: Session, seconds: number)
+	if seconds < OFFLINE_MIN_SECONDS then
+		return
+	end
+	seconds = math.min(seconds, OFFLINE_MAX_SECONDS)
+	local amount = session.production.cps * seconds * OFFLINE_RATE
+	if amount < 1 then
+		return
+	end
+	earn(session, amount)
+	sync(player, session)
+	Remotes.Announce:FireClient(player, "offline", amount, seconds)
+end
+
 local function onPlayerAdded(player: Player)
 	local stats = Instance.new("Folder")
 	stats.Name = "leaderstats"
@@ -145,7 +164,7 @@ local function onPlayerAdded(player: Player)
 	cookies.Parent = stats
 	stats.Parent = player
 
-	local ok, state = PlayerData.load(player)
+	local ok, state, savedAt = PlayerData.load(player)
 	if not player.Parent then
 		return
 	end
@@ -175,6 +194,15 @@ local function onPlayerAdded(player: Player)
 	Plots.refresh(plot, state.buildings, false)
 	sync(player, session)
 	task.spawn(refreshFriendBoosts)
+	-- 화면 스크립트가 준비될 시간을 조금 주고 알려 준다
+	if savedAt and ok then
+		local away = os.time() - savedAt
+		task.delay(3, function()
+			if sessions[player] == session then
+				grantOffline(player, session, away)
+			end
+		end)
+	end
 	if RunService:IsStudio() then
 		player:GetAttributeChangedSignal("DebugFriends"):Connect(refreshFriendBoosts)
 	end
@@ -186,6 +214,13 @@ local function onPlayerAdded(player: Player)
 			if amount then
 				earn(session, amount)
 				sync(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugOffline", 초): 그만큼 자리를 비웠다가 돌아온 것처럼 낙곱새를 받는다
+		player:GetAttributeChangedSignal("DebugOffline"):Connect(function()
+			local seconds = tonumber(player:GetAttribute("DebugOffline"))
+			if seconds then
+				grantOffline(player, session, seconds)
 			end
 		end)
 		-- player:SetAttribute("DebugFresh", true): 처음 온 플레이어처럼 0부터 (이번 접속은 저장하지 않아 실제 기록은 그대로)
@@ -208,9 +243,13 @@ local function onPlayerAdded(player: Player)
 	end
 end
 
+-- 지금 진행 중인 저장 수. 서버가 꺼질 때 이게 0이 될 때까지 기다린다.
+local savesInFlight = 0
 local function saveSession(player: Player, session: Session)
 	if session.canSave then
+		savesInFlight += 1
 		PlayerData.save(player, session.state)
+		savesInFlight -= 1
 	end
 end
 
@@ -426,17 +465,15 @@ RunService.Heartbeat:Connect(function(dt)
 end)
 
 -- 서버가 꺼질 때 모두 저장 (최대 30초까지 기다려 준다)
+-- 아직 남은 사람을 저장하고, 방금 나간 사람의 저장(PlayerRemoving에서 시작한 것)이 끝날 때까지도 기다린다.
+-- 마지막 사람이 나가면 서버가 바로 닫히므로, 이걸 기다리지 않으면 그 사람의 마지막 진행이 사라진다.
 game:BindToClose(function()
-	local pending = 0
 	for player, session in sessions do
-		pending += 1
-		task.spawn(function()
-			saveSession(player, session)
-			pending -= 1
-		end)
+		task.spawn(saveSession, player, session)
 	end
+	task.wait() -- 위에서 시작한 저장들이 숫자를 올릴 틈
 	local started = os.clock()
-	while pending > 0 and os.clock() - started < 25 do
+	while savesInFlight > 0 and os.clock() - started < 25 do
 		task.wait(0.1)
 	end
 end)

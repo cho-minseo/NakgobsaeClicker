@@ -89,18 +89,20 @@ local function deserialize(data): Economy.State
 	return state
 end
 
--- 성공하면 (true, 상태). DataStore가 없으면(저장 꺼짐) 새 게임으로 (true, 새 상태).
-function PlayerData.load(player: Player): (boolean, Economy.State)
+-- 성공하면 (true, 상태, 마지막 저장 시각). DataStore가 없으면(저장 꺼짐) 새 게임으로 (true, 새 상태, nil).
+-- 마지막 저장 시각은 "자리 비운 사이 번 낙곱새"를 계산하는 데 쓴다. 처음 온 사람은 nil.
+function PlayerData.load(player: Player): (boolean, Economy.State, number?)
 	if not store then
-		return true, Economy.newState()
+		return true, Economy.newState(), nil
 	end
 	local ok, data = withRetry("불러오기", function()
 		return (store :: DataStore):GetAsync(keyOf(player))
 	end)
 	if not ok then
-		return false, Economy.newState()
+		return false, Economy.newState(), nil
 	end
-	return true, deserialize(data)
+	local savedAt = if type(data) == "table" then tonumber(data.savedAt) else nil
+	return true, deserialize(data), savedAt
 end
 
 function PlayerData.save(player: Player, state: Economy.State): boolean
