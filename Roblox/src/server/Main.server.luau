@@ -10,11 +10,18 @@ local Format = require(Shared.Format)
 local Remotes = require(Shared.Remotes)
 local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
+local Golden = require(script.Parent.Golden)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
 -- 사람이 누를 수 있는 속도보다 넉넉하게. 넘는 클릭은 버린다 (오토클릭 방지).
 local MAX_CLICKS_PER_SECOND = 16
+-- 광장 황금 낙곱새: 두 명 이상 있을 때 가끔 광장 가운데 떨어진다. 먼저 누른 사람이 갖는다.
+local PLAZA_GOLDEN_INTERVAL = { 150, 270 }
+local PLAZA_GOLDEN_LIFETIME = 20
+-- 친구 부스트: 같은 서버에 있는 로블록스 친구 1명당 생산 +10%, 최대 +30%
+local FRIEND_BOOST_EACH = 0.1
+local FRIEND_BOOST_MAX = 0.3
 
 type Session = {
 	state: Economy.State,
@@ -23,6 +30,10 @@ type Session = {
 	canSave: boolean,
 	clickTokens: number,
 	dirty: boolean,
+	frenzyLeft: number, -- 대박 장사(생산 ×7) 남은 시간
+	goldenTimer: number, -- 다음 내 부지 황금 낙곱새까지 남은 시간
+	goldenRemove: (() -> ())?, -- 지금 떠 있는 내 황금 낙곱새 (없으면 nil)
+	friendBoost: number, -- 친구 부스트 (0.2 = +20%)
 }
 
 local sessions: { [Player]: Session } = {}
@@ -35,13 +46,31 @@ local function recalc(session: Session)
 	session.dirty = true
 end
 
+-- 광장 황금 낙곱새 타이머 (화면 카운트다운에도 보낸다)
+local plazaGoldenTimer = 0
+local plazaGoldenUp = false
+
+local function cpsNow(session: Session): number
+	local frenzy = if session.frenzyLeft > 0 then GameData.frenzyMultiplier else 1
+	return session.production.cps * frenzy * (1 + session.friendBoost)
+end
+
+local function randomBetween(range: { number }): number
+	return range[1] + math.random() * (range[2] - range[1])
+end
+
 local function snapshot(session: Session)
 	local s, p = session.state, session.production
 	return {
 		cookies = s.cookies,
 		totalBaked = s.totalBaked,
 		handmade = s.handmade,
-		cps = p.cps,
+		cps = cpsNow(session),
+		frenzy = session.frenzyLeft,
+		friendBoost = session.friendBoost,
+		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
+		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
+		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
 		perClick = Economy.perClick(p),
 		buildings = s.buildings,
 		upgrades = s.upgrades,
@@ -70,6 +99,40 @@ local function teleportToPlot(player: Player, session: Session)
 	local root = character:WaitForChild("HumanoidRootPart", 5)
 	if root then
 		character:PivotTo(Plots.spawnCFrame(session.plot) + Vector3.new(0, 3, 0))
+	end
+end
+
+-- ---------------------------------------------------------------- 친구 부스트
+-- 친구 여부는 로블록스 서버에 물어봐야 해서 느리다. 한 번 물어본 짝은 기억해 둔다.
+local friendCache: { [string]: boolean } = {}
+local function areFriends(a: Player, b: Player): boolean
+	local lo, hi = math.min(a.UserId, b.UserId), math.max(a.UserId, b.UserId)
+	local key = lo .. ":" .. hi
+	if friendCache[key] == nil then
+		local ok, result = pcall(a.IsFriendsWith, a, b.UserId)
+		friendCache[key] = ok and result == true
+	end
+	return friendCache[key]
+end
+
+-- 누가 들어오거나 나가면 모두의 친구 부스트를 다시 센다.
+local function refreshFriendBoosts()
+	for player, session in sessions do
+		local count = 0
+		for other in sessions do
+			if other ~= player and other.Parent and areFriends(player, other) then
+				count += 1
+			end
+		end
+		-- Studio 테스트 전용: player:SetAttribute("DebugFriends", 숫자)로 친구 수를 흉내 낸다
+		if RunService:IsStudio() and tonumber(player:GetAttribute("DebugFriends")) then
+			count = tonumber(player:GetAttribute("DebugFriends")) :: number
+		end
+		local boost = math.min(count * FRIEND_BOOST_EACH, FRIEND_BOOST_MAX)
+		if sessions[player] == session and session.friendBoost ~= boost then
+			session.friendBoost = boost
+			sync(player, session)
+		end
 	end
 end
 
@@ -103,10 +166,18 @@ local function onPlayerAdded(player: Player)
 		canSave = ok,
 		clickTokens = MAX_CLICKS_PER_SECOND,
 		dirty = true,
+		frenzyLeft = 0,
+		goldenTimer = randomBetween(GameData.goldenSpawnInterval),
+		goldenRemove = nil,
+		friendBoost = 0,
 	}
 	sessions[player] = session
 	Plots.refresh(plot, state.buildings, false)
 	sync(player, session)
+	task.spawn(refreshFriendBoosts)
+	if RunService:IsStudio() then
+		player:GetAttributeChangedSignal("DebugFriends"):Connect(refreshFriendBoosts)
+	end
 
 	-- Studio 테스트 전용: 서버 명령줄에서 player:SetAttribute("DebugGrant", 숫자)로 낙곱새를 넣는다. 게시된 게임에서는 동작하지 않는다.
 	if RunService:IsStudio() then
@@ -136,7 +207,11 @@ end
 local function onPlayerRemoving(player: Player)
 	local session = sessions[player]
 	sessions[player] = nil
+	if session and session.goldenRemove then
+		session.goldenRemove()
+	end
 	Plots.release(player)
+	task.spawn(refreshFriendBoosts)
 	if session then
 		saveSession(player, session)
 	end
@@ -170,6 +245,95 @@ for _, plotModel in workspace:WaitForChild("Plots"):GetChildren() do
 		session.state.clicks += 1
 		session.dirty = true
 		Remotes.Clicked:FireClient(player, amount)
+	end)
+end
+
+-- ---------------------------------------------------------------- 황금 낙곱새
+-- 먹으면 반반 확률로: 행운(가진 낙곱새의 15%, 단 초당 생산 15분어치까지) 또는 대박 장사(77초 동안 생산 ×7).
+local function claimGolden(player: Player, session: Session, plaza: boolean)
+	local result
+	if math.random() < 0.5 then
+		local fromBank = session.state.cookies * GameData.luckyBankRatio
+		local fromCps = session.production.cps * GameData.luckyMaxCpsSeconds
+		local reward = math.min(fromBank, fromCps) + 13
+		earn(session, reward)
+		result = { effect = "lucky", amount = reward, plaza = plaza }
+	else
+		session.frenzyLeft = GameData.frenzyDuration
+		result = { effect = "frenzy", duration = GameData.frenzyDuration, multiplier = GameData.frenzyMultiplier, plaza = plaza }
+	end
+	Remotes.Golden:FireClient(player, result)
+	sync(player, session)
+end
+
+-- 내 부지의 빈 잔디 위 아무 곳 (평상·가게·건물 칸을 피해서 앞쪽 띠나 양옆)
+-- 어느 쪽에 나타났는지도 돌려준다 (냄비를 보고 선 기준: +Z가 앞, -X가 오른쪽)
+local function randomPlotSpot(plot): (CFrame, string)
+	local x, z, where
+	if math.random() < 0.5 then
+		x, z, where = math.random(-38, 38), math.random(-54, -46), "entrance"
+	else
+		local side = if math.random() < 0.5 then -1 else 1
+		x, z, where = side * math.random(42, 52), math.random(-48, 44), if side < 0 then "right" else "left"
+	end
+	return plot.origin * CFrame.new(x, 4, z), where
+end
+
+local function spawnPlotGolden(player: Player, session: Session)
+	if session.goldenRemove then
+		return
+	end
+	local spot, where = randomPlotSpot(session.plot)
+	Remotes.Announce:FireClient(player, "plotSpawned", where, GameData.goldenLifetime)
+	session.goldenRemove = Golden.spawn(session.plot.model, spot, GameData.goldenLifetime, function(clicker)
+		-- 내 부지 황금 낙곱새는 나만 먹을 수 있다
+		if clicker ~= player or sessions[player] ~= session then
+			return false
+		end
+		claimGolden(player, session, false)
+		return true
+	end)
+	task.delay(GameData.goldenLifetime + 1, function()
+		session.goldenRemove = nil
+	end)
+end
+
+plazaGoldenTimer = randomBetween(PLAZA_GOLDEN_INTERVAL)
+local function spawnPlazaGolden()
+	if plazaGoldenUp then
+		return
+	end
+	plazaGoldenUp = true
+	local angle = math.random() * math.pi * 2
+	local spot = CFrame.new(math.cos(angle) * 14, 6, math.sin(angle) * 14)
+	Golden.spawn(workspace, spot, PLAZA_GOLDEN_LIFETIME, function(clicker)
+		local session = sessions[clicker]
+		if not session then
+			return false
+		end
+		claimGolden(clicker, session, true)
+		Remotes.Announce:FireAllClients("plazaClaimed", clicker.DisplayName)
+		return true
+	end, true)
+	Remotes.Announce:FireAllClients("plazaSpawned", nil, PLAZA_GOLDEN_LIFETIME)
+	task.delay(PLAZA_GOLDEN_LIFETIME + 1, function()
+		plazaGoldenUp = false
+	end)
+end
+
+-- Studio 테스트 전용: 서버 명령줄에서 player:SetAttribute("DebugGolden", "plot" 또는 "plaza")
+if RunService:IsStudio() then
+	Players.PlayerAdded:Connect(function(player)
+		player:GetAttributeChangedSignal("DebugGolden"):Connect(function()
+			local kind = player:GetAttribute("DebugGolden")
+			local session = sessions[player]
+			if kind == "plot" and session then
+				spawnPlotGolden(player, session)
+			elseif kind == "plaza" then
+				spawnPlazaGolden()
+			end
+			player:SetAttribute("DebugGolden", nil)
+		end)
 	end)
 end
 
@@ -213,9 +377,29 @@ RunService.Heartbeat:Connect(function(dt)
 	syncTimer += dt
 	saveTimer += dt
 	for player, session in sessions do
-		earn(session, session.production.cps * dt)
+		earn(session, cpsNow(session) * dt)
 		session.state.playTime += dt
 		session.clickTokens = math.min(MAX_CLICKS_PER_SECOND, session.clickTokens + MAX_CLICKS_PER_SECOND * dt)
+		if session.frenzyLeft > 0 then
+			session.frenzyLeft = math.max(0, session.frenzyLeft - dt)
+			if session.frenzyLeft == 0 then
+				sync(player, session) -- 대박 장사가 끝나면 화면 숫자를 바로 맞춘다
+			end
+		end
+		if not session.goldenRemove then
+			session.goldenTimer -= dt
+			if session.goldenTimer <= 0 then
+				session.goldenTimer = randomBetween(GameData.goldenSpawnInterval)
+				spawnPlotGolden(player, session)
+			end
+		end
+	end
+	if #Players:GetPlayers() >= 2 and not plazaGoldenUp then
+		plazaGoldenTimer -= dt
+		if plazaGoldenTimer <= 0 then
+			plazaGoldenTimer = randomBetween(PLAZA_GOLDEN_INTERVAL)
+			spawnPlazaGolden()
+		end
 	end
 	if syncTimer >= SYNC_INTERVAL then
 		syncTimer = 0

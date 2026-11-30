@@ -1,4 +1,4 @@
--- 내 화면: 위쪽 낙곱새 카드, 오른쪽 상점(건물·업그레이드), 냄비 클릭 연출.
+-- 내 화면: 왼쪽 아래 낙곱새 카드, 오른쪽 아래 상점(건물·업그레이드), 위쪽 알림 카드, 냄비 클릭 연출.
 -- 디자인은 Unity판 "동네 평상"과 같다: 크림색 카드 + 아래 두꺼운 그림자, 갈색 글씨, 살 수 있는 것만 고추장 빨강, 아이콘 없음.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -104,21 +104,58 @@ local gui = make("ScreenGui", {
 	Parent = player:WaitForChild("PlayerGui"),
 })
 
--- 위쪽 가운데: 낙곱새 개수
-local counter = card({ Name = "Counter", Size = UDim2.fromOffset(340, 92), Position = UDim2.new(0.5, 0, 0, 12), AnchorPoint = Vector2.new(0.5, 0), Parent = gui })
+-- 왼쪽 아래: 낙곱새 개수
+local counter = card({ Name = "Counter", Size = UDim2.fromOffset(340, 92), Position = UDim2.new(0, 14, 1, -12), AnchorPoint = Vector2.new(0, 1), Parent = gui })
 local counterValue = text({ Parent = counter, Size = UDim2.new(1, -24, 0, 50), Position = UDim2.fromOffset(12, 6), Font = TITLE_FONT, TextSize = 38, AlignX = Enum.TextXAlignment.Center, Text = "0" })
 local counterCps = text({ Parent = counter, Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 56), TextSize = 17, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Center })
 
--- 오른쪽: 상점
-local store = card({ Name = "Store", Size = UDim2.new(0, 340, 1, -150), Position = UDim2.new(1, -14, 0, 120), AnchorPoint = Vector2.new(1, 0), Depth = 6, Parent = gui })
+-- 황금 낙곱새 타이머 위: 대박 장사 중일 때만 보이는 빨간 띠
+local frenzyChip = make("TextLabel", {
+	Name = "Frenzy",
+	Size = UDim2.fromOffset(340, 32),
+	Position = UDim2.new(0, 14, 1, -152),
+	AnchorPoint = Vector2.new(0, 1),
+	BackgroundColor3 = C.red,
+	FontFace = TITLE_FONT,
+	TextSize = 18,
+	TextColor3 = C.cream,
+	Visible = false,
+	Parent = gui,
+}, { corner(16) })
+local frenzyLeft = 0
+
+-- 낙곱새 카드 바로 위: 다음 황금 낙곱새까지 남은 시간 (늘 보인다)
+local timerChip = make("TextLabel", {
+	Name = "GoldenTimer",
+	Size = UDim2.fromOffset(340, 32),
+	Position = UDim2.new(0, 14, 1, -112),
+	AnchorPoint = Vector2.new(0, 1),
+	BackgroundColor3 = C.cream,
+	FontFace = BODY_FONT,
+	TextSize = 16,
+	TextColor3 = C.ink,
+	RichText = true,
+	Text = "",
+	Parent = gui,
+}, { corner(16), make("UIStroke", { Color = Color3.fromRGB(244, 168, 20), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
+local goldenIn: number? = nil
+local plazaIn: number? = nil
+
+local function clock(seconds: number): string
+	local s = math.max(0, math.ceil(seconds))
+	return string.format("%d:%02d", s // 60, s % 60)
+end
+
+-- 오른쪽 아래: 상점. 오른쪽 위는 로블록스 순위표 자리라 비워 두고, 아래쪽에 붙인다.
+local store = card({ Name = "Store", Size = UDim2.new(0, 340, 1, -250), Position = UDim2.new(1, -14, 1, -66), AnchorPoint = Vector2.new(1, 1), Depth = 6, Parent = gui })
 make("UIPadding", { PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 12), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = store })
 
--- 상점 열고 닫기: 상점 위 오른쪽 버튼. 닫으면 상점이 오른쪽 화면 밖으로 미끄러져 나간다.
+-- 상점 열고 닫기: 상점 아래 오른쪽 버튼. 닫으면 상점이 오른쪽 화면 밖으로 미끄러져 나간다.
 local storeHolder = store.Parent :: Frame
 local OPEN_POS = storeHolder.Position
-local CLOSED_POS = UDim2.new(1, storeHolder.Size.X.Offset + 20, 0, OPEN_POS.Y.Offset)
+local CLOSED_POS = UDim2.new(1, storeHolder.Size.X.Offset + 20, OPEN_POS.Y.Scale, OPEN_POS.Y.Offset)
 local storeOpen = true
-local toggleFace = card({ Name = "StoreToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -14, 0, 70), AnchorPoint = Vector2.new(1, 0), Depth = 4, Parent = gui })
+local toggleFace = card({ Name = "StoreToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -14, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
 local toggleButton = make("TextButton", {
 	Name = "Button",
 	Size = UDim2.fromScale(1, 1),
@@ -333,6 +370,9 @@ Remotes.State.OnClientEvent:Connect(function(snapshot)
 	state.unitCps = Economy.production(snapshot).unitCps
 	-- 서버 값이 진짜. 예측이 조금 앞서 있었으면 그대로 두지 않고 맞춘다.
 	cookiesShown = snapshot.cookies
+	frenzyLeft = snapshot.frenzy or 0
+	goldenIn = snapshot.goldenIn
+	plazaIn = snapshot.plazaIn
 	refreshStore()
 end)
 
@@ -344,7 +384,28 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	cookiesShown += state.cps * dt
 	counterValue.Text = Format.number(cookiesShown) .. " " .. T(GameData.currencyName, "stew")
+	local boost = state.friendBoost or 0
 	counterCps.Text = T("초당 ", "per second: ") .. Format.number(state.cps, true)
+		.. (if boost > 0 then T(" · 친구 부스트 +", " · Friend boost +") .. math.floor(boost * 100 + 0.5) .. "%" else "")
+
+	-- 황금 낙곱새 카운트다운: 내 부지 / 광장(두 명 이상일 때)
+	local GOLD = '<font color="#C46E00">'
+	local parts = {}
+	if goldenIn then
+		goldenIn = math.max(0, goldenIn - dt)
+		table.insert(parts, T("황금 낙곱새 ", "Golden ") .. GOLD .. (if goldenIn <= 0 then T("지금!", "now!") else clock(goldenIn)) .. "</font>")
+	end
+	if plazaIn then
+		plazaIn = math.max(0, plazaIn - dt)
+		table.insert(parts, T("광장 ", "Plaza ") .. GOLD .. (if plazaIn <= 0 then T("지금!", "now!") else clock(plazaIn)) .. "</font>")
+	end
+	timerChip.Visible = #parts > 0
+	timerChip.Text = table.concat(parts, "   ·   ")
+	frenzyLeft = math.max(0, frenzyLeft - dt)
+	frenzyChip.Visible = frenzyLeft > 0
+	if frenzyLeft > 0 then
+		frenzyChip.Text = T("대박 장사 ×", "Frenzy ×") .. GameData.frenzyMultiplier .. T(" · " .. math.ceil(frenzyLeft) .. "초", " · " .. math.ceil(frenzyLeft) .. "s")
+	end
 	storeTimer += dt
 	if storeTimer > 0.25 then
 		storeTimer = 0
@@ -440,3 +501,90 @@ Remotes.Purchased.OnClientEvent:Connect(function()
 end)
 
 refreshStore()
+
+-- ---------------------------------------------------------------- 황금 낙곱새 알림
+
+-- 화면 맨 위 가운데에 잠깐 뜨는 카드. 금색 테두리, 톡 튀어나왔다가 사라진다.
+-- duration초 뒤에 저절로 닫히고, 돌려주는 함수를 부르면 바로 닫힌다.
+local toastSlots = {}
+local function toast(title: string, sub: string, gold: boolean, duration: number?): () -> ()
+	local slot = 1
+	while toastSlots[slot] do
+		slot += 1
+	end
+	toastSlots[slot] = true
+	local holder = make("Frame", {
+		Name = "Toast",
+		Size = UDim2.fromOffset(380, 84),
+		Position = UDim2.new(0.5, 0, 0, 16 + (slot - 1) * 92),
+		AnchorPoint = Vector2.new(0.5, 0),
+		BackgroundColor3 = if gold then Color3.fromRGB(244, 168, 20) else C.shadow,
+		Parent = gui,
+	}, { corner(16) })
+	local face = make("Frame", { Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = C.cream, Parent = holder }, { corner(16) })
+	text({ Parent = face, Size = UDim2.new(1, -24, 0, 40), Position = UDim2.fromOffset(12, 6), Font = TITLE_FONT, TextSize = 28, AlignX = Enum.TextXAlignment.Center, Text = title, Color = if gold then Color3.fromRGB(196, 110, 0) else C.ink })
+	text({ Parent = face, Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 46), TextSize = 17, AlignX = Enum.TextXAlignment.Center, Text = sub, Color = C.inkSoft })
+	local scale = make("UIScale", { Scale = 0.6, Parent = holder })
+	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	local open = true
+	local function close()
+		if not open then
+			return
+		end
+		open = false
+		local out = TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0 })
+		out:Play()
+		toastSlots[slot] = nil -- 닫히는 중인 자리도 바로 비워서, 다음 알림이 같은 자리에 뜨게
+		out.Completed:Connect(function()
+			holder:Destroy()
+		end)
+	end
+	task.delay(duration or 2.8, close)
+	return close
+end
+
+-- "나타났어요" 알림은 황금 낙곱새가 떠 있는 동안 남아 있다가, 먹거나 사라지면 닫힌다.
+local closeSpawnNotice: (() -> ())? = nil
+
+local WHERE = {
+	entrance = { "부지 입구 쪽", "near your entrance" },
+	left = { "부지 왼쪽", "on the left of your plot" },
+	right = { "부지 오른쪽", "on the right of your plot" },
+}
+
+Remotes.Golden.OnClientEvent:Connect(function(result)
+	if closeSpawnNotice then
+		closeSpawnNotice()
+		closeSpawnNotice = nil
+	end
+	local prefix = if result.plaza then T("광장 ", "Plaza ") else ""
+	if result.effect == "lucky" then
+		toast(prefix .. T("황금 낙곱새!", "Golden stew!"), "+" .. Format.number(result.amount, true) .. " " .. T(GameData.currencyName, "stew"), true)
+	else
+		toast(prefix .. T("대박 장사!", "Frenzy!"), T(result.duration .. "초 동안 생산 ×" .. result.multiplier, "×" .. result.multiplier .. " production for " .. result.duration .. "s"), true)
+		frenzyLeft = result.duration
+	end
+end)
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, detail, lifetime)
+	if kind == "plotSpawned" then
+		if closeSpawnNotice then
+			closeSpawnNotice()
+		end
+		local where = WHERE[detail] or WHERE.entrance
+		closeSpawnNotice = toast(T("황금 낙곱새가 나타났어요!", "A golden stew appeared!"), T(where[1] .. "에 있어요 · " .. lifetime .. "초 안에 눌러요", "It's " .. where[2] .. " · click within " .. lifetime .. "s"), true, lifetime)
+	elseif kind == "plazaSpawned" then
+		if closeSpawnNotice then
+			closeSpawnNotice()
+		end
+		closeSpawnNotice = toast(T("광장에 황금 낙곱새!", "Golden stew in the plaza!"), T("광장으로 달려가서 먼저 누르는 사람이 가져가요", "Run to the plaza, first to click wins"), true, lifetime)
+	elseif kind == "plazaClaimed" then
+		if closeSpawnNotice then
+			closeSpawnNotice()
+			closeSpawnNotice = nil
+		end
+		if detail ~= player.DisplayName then
+			toast(T(detail .. "님이 먹었어요", detail .. " got it"), T("광장 황금 낙곱새", "Plaza golden stew"), false)
+		end
+	end
+end)

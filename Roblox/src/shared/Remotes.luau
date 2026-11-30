@@ -7,6 +7,8 @@ local NAMES = {
 	"Buy", -- 클라 → 서버: ("building", 번호, 개수) / ("upgrade", 번호)
 	"Clicked", -- 서버 → 클라: 냄비 클릭으로 번 양 (떠오르는 숫자 연출)
 	"Purchased", -- 서버 → 클라: 구매 성공 (소리·연출)
+	"Golden", -- 서버 → 클라: 내가 먹은 황금 낙곱새 결과 { effect = "lucky"|"frenzy", amount?, duration?, plaza }
+	"Announce", -- 서버 → 모두: 광장 소식 ("plazaSpawned" / "plazaClaimed", 이름)
 }
 
 local folder = ReplicatedStorage:FindFirstChild("Remotes")

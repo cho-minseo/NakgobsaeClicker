@@ -2,6 +2,7 @@
 --  · StirLadle: 냄비 가운데를 축으로 국자가 빙글빙글
 --  · Worker: 알바생이 팔을 앞뒤로 움직이며 일한다 (어깨·팔꿈치 관절을 살짝 돌림)
 --  · ChaseBulbs: 가게 줄 전구가 차례로 반짝
+--  · GoldenSpin: 황금 낙곱새가 둥실둥실 떠서 빙글빙글
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
 
@@ -11,6 +12,7 @@ local STIR_SPEED = 1.6 -- 라디안/초 (약 4초에 한 바퀴)
 local ladles: { [Model]: { base: CFrame, center: Vector3 } } = {}
 local workers: { [Model]: { joints: { [Motor6D]: CFrame }, phase: number } } = {}
 local bulbFolders: { [Instance]: boolean } = {}
+local goldens: { [Model]: { base: CFrame, born: number } } = {}
 
 -- 서버에서 막 생긴 모델은 부품이 몇 프레임에 걸쳐 내려온다. 준비될 때까지 잠깐 기다렸다 붙인다.
 local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
@@ -85,6 +87,18 @@ end, function(f)
 	bulbFolders[f] = nil
 end)
 
+watch("GoldenSpin", function(m)
+	whenReady(m, function()
+		return (m :: Model).PrimaryPart ~= nil and m:FindFirstChild("Visual") ~= nil
+	end, function()
+		if m:IsA("Model") and m:HasTag("GoldenSpin") then
+			goldens[m] = { base = m:GetPivot(), born = os.clock() }
+		end
+	end)
+end, function(m)
+	goldens[m :: Model] = nil
+end)
+
 local bulbTimer = 0
 RunService.RenderStepped:Connect(function(dt)
 	local t = os.clock()
@@ -117,6 +131,18 @@ RunService.RenderStepped:Connect(function(dt)
 				motor.C0 = c0 * CFrame.Angles(math.rad(-12 + math.sin(p * 0.3) * 5), math.rad(math.sin(p * 0.17) * 15), 0)
 			end
 		end
+	end
+
+	for model, info in goldens do
+		if not model.Parent then
+			goldens[model] = nil
+			continue
+		end
+		-- 처음엔 작게 톡 튀어나오고, 그다음 위아래로 둥실거리며 돈다.
+		local age = t - info.born
+		local pop = math.min(age / 0.35, 1)
+		local lift = (1 - (1 - pop) ^ 3) * 1 + math.sin(t * 2.4) * 0.6
+		model:PivotTo(info.base * CFrame.new(0, lift - 1, 0) * CFrame.Angles(0, t * 1.8, math.rad(12)))
 	end
 
 	bulbTimer += dt
