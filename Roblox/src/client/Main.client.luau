@@ -1580,6 +1580,32 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	end
 end)
 
+-- ---------- 꾸미기 버튼: 누르면 꾸미기 모드 (Decor.client가 player 속성 "Decorating"을 보고 켠다)
+local decorFace = card({ Name = "DecorToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -528, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+local decorHolder = decorFace.Parent :: Frame
+local decorButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("꾸미기", "Decorate"), Parent = decorFace })
+decorButton.MouseButton1Click:Connect(function()
+	playSfx("tap", 0.05)
+	player:SetAttribute("Decorating", true)
+end)
+-- 꾸미는 동안은 아래 버튼 줄과 상점·창을 치워 화면을 넓게 쓴다
+local storeWasOpen = false
+player:GetAttributeChangedSignal("Decorating"):Connect(function()
+	local on = player:GetAttribute("Decorating") == true
+	if on then
+		storeWasOpen = storeOpen
+		setStoreOpen(false)
+		panelHolder.Visible = false
+		rebirthPanelHolder.Visible = false
+	elseif storeWasOpen and not compact then
+		setStoreOpen(true)
+	end
+	for _, holder in { toggleHolder, indexHolder, rebirthHolder, decorHolder } do
+		holder.Visible = not on
+	end
+	passHolder.Visible = not on and Passes.double.id ~= 0
+end)
+
 -- 도감 버튼 자리: PC는 상점 버튼 왼쪽, 휴대폰은 상점 버튼 바로 아래
 local function placeIndexButton()
 	task.defer(function()
@@ -1587,9 +1613,13 @@ local function placeIndexButton()
 		scaleOf(indexHolder).Scale = s
 		scaleOf(passHolder).Scale = s
 		scaleOf(rebirthHolder).Scale = s
+		scaleOf(decorHolder).Scale = s
+		local passShown = Passes.double.id ~= 0
 		if compact then
+			decorHolder.AnchorPoint = Vector2.new(0, 0.5)
+			decorHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 200 else 150) * s)
 			rebirthHolder.AnchorPoint = Vector2.new(0, 0.5)
-			rebirthHolder.Position = UDim2.new(0, 10, 0.42, (if passHolder.Visible then 150 else 100) * s)
+			rebirthHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 150 else 100) * s)
 			indexHolder.AnchorPoint = Vector2.new(0, 0.5)
 			indexHolder.Position = UDim2.new(0, 10, 0.42, 50 * s)
 			passHolder.AnchorPoint = Vector2.new(0, 0.5)
@@ -1602,7 +1632,9 @@ local function placeIndexButton()
 			passHolder.AnchorPoint = Vector2.new(1, 1)
 			passHolder.Position = UDim2.new(1, -272, 1, -12)
 			rebirthHolder.AnchorPoint = Vector2.new(1, 1)
-			rebirthHolder.Position = UDim2.new(1, if passHolder.Visible then -400 else -272, 1, -12)
+			rebirthHolder.Position = UDim2.new(1, if passShown then -400 else -272, 1, -12)
+			decorHolder.AnchorPoint = Vector2.new(1, 1)
+			decorHolder.Position = UDim2.new(1, if passShown then -528 else -400, 1, -12)
 			carryBanner.Position = UDim2.new(0.5, 0, 1, -170)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 1)
 		end

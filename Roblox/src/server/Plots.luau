@@ -277,6 +277,7 @@ local function buildPlot(index: number): Plot
 		slots[i] = slot
 	end
 
+	model:SetAttribute("Origin", origin * CFrame.new(0, 0.5, 0)) -- 꾸미기 미리보기가 부지 좌표를 계산할 때 쓴다
 	model.Parent = root
 	return {
 		index = index,

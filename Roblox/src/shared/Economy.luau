@@ -16,6 +16,7 @@ export type State = {
 	speedLevel: number, -- 달리기 신발 단계 (0부터)
 	rebirths: number, -- 환생 횟수
 	runBaked: number, -- 마지막 환생 뒤로 번 낙곱새 (환생 조건)
+	decor: { { id: string, x: number, z: number, r: number } }, -- 내 부지 꾸미기 (환생해도 남는다)
 }
 
 export type Production = {
@@ -52,7 +53,7 @@ function Economy.newState(): State
 	for i = 1, #GameData.upgrades do
 		upgrades[i] = false
 	end
-	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0, rebirths = 0, runBaked = 0 }
+	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0, rebirths = 0, runBaked = 0, decor = {} }
 end
 
 function Economy.production(state: State): Production

@@ -15,6 +15,7 @@ local Expedition = require(script.Parent.Expedition)
 local MarketplaceService = game:GetService("MarketplaceService")
 local Passes = require(Shared.Passes)
 local Farm = require(script.Parent.Farm)
+local Decor = require(script.Parent.Decor)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
@@ -87,6 +88,7 @@ local function snapshot(session: Session)
 		speedLevel = s.speedLevel,
 		rebirths = s.rebirths,
 		runBaked = s.runBaked,
+		decor = s.decor,
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
 		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
 		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
@@ -194,6 +196,15 @@ Farm.init({
 		local session = sessions[player]
 		return if session then incomeMult(session) else 1
 	end,
+})
+
+-- 내 부지 꾸미기
+Decor.init({
+	sessionOf = function(player: Player)
+		return sessions[player]
+	end,
+	sync = sync,
+	plotOf = Plots.of,
 })
 
 -- 게임 안에서 게임패스를 사면 바로 적용
@@ -306,6 +317,7 @@ local function onPlayerAdded(player: Player)
 		end)
 	end
 	Plots.refresh(plot, state.buildings, false)
+	Decor.load(plot, state.decor)
 	sync(player, session)
 	task.spawn(refreshFriendBoosts)
 	-- 화면 스크립트가 준비될 시간을 조금 주고 알려 준다
@@ -389,6 +401,7 @@ local function onPlayerAdded(player: Player)
 				session.state = Economy.newState()
 				recalc(session)
 				Plots.refresh(session.plot, session.state.buildings, false)
+				Decor.load(session.plot, session.state.decor)
 				sync(player, session)
 			end
 		end)
@@ -420,6 +433,9 @@ local function onPlayerRemoving(player: Player)
 	sessions[player] = nil
 	if session and session.goldenRemove then
 		session.goldenRemove()
+	end
+	if session and session.plot then
+		Decor.clear(session.plot)
 	end
 	Plots.release(player)
 	task.spawn(refreshFriendBoosts)

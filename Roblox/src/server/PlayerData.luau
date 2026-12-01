@@ -9,6 +9,7 @@ local GameData = require(Shared.GameData)
 local Economy = require(Shared.Economy)
 local SeaData = require(Shared.SeaData)
 local FarmData = require(Shared.FarmData)
+local DecorData = require(Shared.DecorData)
 
 local PlayerData = {}
 
@@ -73,6 +74,14 @@ local function serialize(state: Economy.State)
 		speedLevel = state.speedLevel,
 		rebirths = state.rebirths,
 		runBaked = state.runBaked,
+		-- 꾸미기는 "id:x:z:r" 글자로 줄여서 저장한다
+		decor = (function()
+			local list = {}
+			for _, e in state.decor do
+				table.insert(list, string.format("%s:%d:%d:%d", e.id, e.x, e.z, e.r))
+			end
+			return list
+		end)(),
 	}
 end
 
@@ -97,6 +106,14 @@ local function deserialize(data): Economy.State
 		state.upgrades[i] = bought[upgrade.id] == true
 	end
 	state.rebirths = math.max(0, math.floor(tonumber(data.rebirths) or 0))
+	for _, line in (if type(data.decor) == "table" then data.decor else {}) do
+		local id, x, z, r = string.match(tostring(line), "^([%w_]+):(%-?%d+):(%-?%d+):(%d)$")
+		local entry = id and { id = id, x = tonumber(x) :: number, z = tonumber(z) :: number, r = tonumber(r) :: number }
+		-- 규칙이 바뀌어 겹치거나 못 놓는 자리가 된 것은 버린다
+		if entry and DecorData.canPlace(state.decor, entry) then
+			table.insert(state.decor, entry)
+		end
+	end
 	-- 환생이 생기기 전 세이브는 지금까지 번 것 전부가 이번 판
 	state.runBaked = tonumber(data.runBaked) or state.totalBaked
 	state.speedLevel = math.clamp(math.floor(tonumber(data.speedLevel) or 0), 0, Economy.Speed.maxLevel)

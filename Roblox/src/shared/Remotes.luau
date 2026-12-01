@@ -10,6 +10,7 @@ local NAMES = {
 	"Golden", -- 서버 → 클라: 내가 먹은 황금 낙곱새 결과 { effect = "lucky"|"frenzy", amount?, duration?, plaza }
 	"Announce", -- 서버 → 모두: 광장 소식 ("plazaSpawned" / "plazaClaimed", 이름)
 	"Knock", -- 서버 → 맞은 사람: 뜰채에 밀려 날아갈 속도 (캐릭터는 각자 화면이 움직이므로 거기서 적용)
+	"Decor", -- 클라 → 서버: 꾸미기 ("place", id, x, z, r) / ("remove", 자리 key)
 }
 
 local folder = ReplicatedStorage:FindFirstChild("Remotes")

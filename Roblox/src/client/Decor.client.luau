@@ -1,0 +1,546 @@
+-- 내 부지 꾸미기 (내 화면). 「꾸미기」 버튼이나 B키로 켠다.
+-- 아래 줄에서 아이템을 고르면 반투명 미리보기가 마우스를 따라온다. 초록이면 놓을 수 있는 자리.
+--  PC: 누르면 놓기, R 돌리기, X 치우기 모드, B 끝내기
+--  휴대폰: 땅을 톡 누르면 미리보기가 그 자리로, 「놓기」 버튼으로 놓는다. 치우기 모드에서는 누른 것을 치운다.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local DecorData = require(Shared.DecorData)
+local DecorModels = require(Shared.DecorModels)
+local Format = require(Shared.Format)
+local Remotes = require(Shared.Remotes)
+
+local player = Players.LocalPlayer
+local T = Format.t
+
+local C = {
+	cream = Color3.fromRGB(253, 246, 232),
+	creamDark = Color3.fromRGB(232, 214, 186),
+	ink = Color3.fromRGB(58, 36, 24),
+	inkSoft = Color3.fromRGB(130, 104, 84),
+	red = Color3.fromRGB(226, 64, 42),
+	redDark = Color3.fromRGB(168, 41, 26),
+	shadow = Color3.fromRGB(176, 140, 104),
+	ok = Color3.fromRGB(90, 200, 90),
+	bad = Color3.fromRGB(230, 60, 50),
+}
+local TITLE_FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
+local BODY_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
+
+local function make(className: string, props, children: { Instance }?): any
+	local inst = Instance.new(className)
+	for k, v in props do
+		if k ~= "Parent" then
+			(inst :: any)[k] = v
+		end
+	end
+	for _, child in children or {} do
+		child.Parent = inst
+	end
+	inst.Parent = props.Parent
+	return inst
+end
+
+local function corner(radius: number): UICorner
+	return make("UICorner", { CornerRadius = UDim.new(0, radius) })
+end
+
+local function button(props): TextButton
+	return make("TextButton", {
+		Name = props.Name,
+		Size = props.Size,
+		Position = props.Position or UDim2.new(),
+		AnchorPoint = props.AnchorPoint or Vector2.zero,
+		BackgroundColor3 = C.creamDark,
+		FontFace = TITLE_FONT,
+		TextSize = props.TextSize or 16,
+		TextColor3 = C.ink,
+		Text = props.Text,
+		AutoButtonColor = false,
+		LayoutOrder = props.LayoutOrder or 0,
+		Parent = props.Parent,
+	}, { corner(10) })
+end
+
+-- ---------------------------------------------------------------- 상태
+local state = nil -- 서버가 보낸 내 진행 (낙곱새, 환생, 도감, 꾸미기 목록)
+local decorating = false
+local category = "nature"
+local selected: string? = nil
+local rotation = 0
+local removing = false
+local touchMode = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+local pointer: Vector2? = nil -- 휴대폰: 마지막으로 누른 화면 위치
+
+local ghost: Model? = nil
+local ghostHighlight: Highlight? = nil
+local current: DecorData.Entry? = nil -- 지금 미리보기 자리
+local currentValid = false
+local hoverKey: string? = nil
+local hoverHighlight = make("Highlight", {
+	Name = "DecorRemoveHover",
+	FillColor = C.bad,
+	OutlineColor = C.bad,
+	FillTransparency = 0.5,
+	DepthMode = Enum.HighlightDepthMode.Occluded,
+	Enabled = false,
+	Parent = workspace,
+})
+
+-- ---------------------------------------------------------------- 화면
+local gui = make("ScreenGui", {
+	Name = "DecorHud",
+	ResetOnSpawn = false,
+	IgnoreGuiInset = false,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 3,
+	Enabled = false,
+	Parent = player:WaitForChild("PlayerGui"),
+})
+
+local BAR_W, BAR_H = 780, 188
+local barHolder = make("Frame", {
+	Name = "Bar",
+	Size = UDim2.fromOffset(BAR_W, BAR_H),
+	Position = UDim2.new(0.5, 0, 1, -12),
+	AnchorPoint = Vector2.new(0.5, 1),
+	BackgroundColor3 = C.shadow,
+	Parent = gui,
+}, { corner(16) })
+local barScale = make("UIScale", { Parent = barHolder })
+local bar = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), BackgroundColor3 = C.cream, Parent = barHolder }, { corner(16) })
+make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = bar })
+
+-- 위 줄: 분류 탭 (왼쪽) · 도구 (오른쪽)
+local tabsRow = make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(0.55, 0, 0, 32), Parent = bar })
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabsRow })
+local tabButtons: { [string]: TextButton } = {}
+for k, cat in DecorData.categories do
+	tabButtons[cat.id] = button({ Name = "Tab_" .. cat.id, Size = UDim2.fromOffset(98, 32), Text = T(cat.name, cat.nameEn), LayoutOrder = k, Parent = tabsRow })
+end
+
+local toolsRow = make("Frame", { Name = "Tools", BackgroundTransparency = 1, Size = UDim2.new(0.45, 0, 0, 32), Position = UDim2.fromScale(1, 0), AnchorPoint = Vector2.new(1, 0), Parent = bar })
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = toolsRow })
+local placeButton = button({ Name = "Place", Size = UDim2.fromOffset(78, 32), Text = T("놓기", "Place"), LayoutOrder = 1, Parent = toolsRow })
+placeButton.Visible = touchMode
+local rotateButton = button({ Name = "Rotate", Size = UDim2.fromOffset(92, 32), Text = if touchMode then T("돌리기", "Rotate") else T("돌리기 R", "Rotate R"), LayoutOrder = 2, Parent = toolsRow })
+local removeButton = button({ Name = "Remove", Size = UDim2.fromOffset(92, 32), Text = if touchMode then T("치우기", "Remove") else T("치우기 X", "Remove X"), LayoutOrder = 3, Parent = toolsRow })
+local doneButton = button({ Name = "Done", Size = UDim2.fromOffset(92, 32), Text = if touchMode then T("끝내기", "Done") else T("끝내기 B", "Done B"), LayoutOrder = 4, Parent = toolsRow })
+
+-- 가운데: 아이템 카드 (옆으로 넘긴다)
+local cards = make("ScrollingFrame", {
+	Name = "Items",
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 96),
+	Position = UDim2.fromOffset(0, 40),
+	CanvasSize = UDim2.new(),
+	AutomaticCanvasSize = Enum.AutomaticSize.X,
+	ScrollingDirection = Enum.ScrollingDirection.X,
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = C.shadow,
+	BorderSizePixel = 0,
+	Parent = bar,
+})
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = cards })
+make("UIPadding", { PaddingBottom = UDim.new(0, 6), Parent = cards })
+
+-- 아래 줄: 안내 · 가진 낙곱새 · 개수
+local hint = make("TextLabel", {
+	Name = "Hint",
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, 0, 0, 22),
+	Position = UDim2.new(0, 0, 1, 0),
+	AnchorPoint = Vector2.new(0, 1),
+	FontFace = BODY_FONT,
+	TextSize = 14,
+	TextColor3 = C.inkSoft,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	RichText = true,
+	Text = "",
+	Parent = bar,
+})
+
+type Card = { button: TextButton, stroke: UIStroke, price: TextLabel, item: DecorData.Item }
+local cardList: { Card } = {}
+
+local function unlockedOf(it: DecorData.Item): (boolean, string)
+	if not state then
+		return false, ""
+	end
+	local ok, ko, en = DecorData.unlocked(it, state.rebirths or 0, state.found or {})
+	return ok, T(ko, en)
+end
+
+local function canAfford(it: DecorData.Item): boolean
+	return state ~= nil and (state.cookies or 0) >= it.cost
+end
+
+local function decorCount(): number
+	return if state and state.decor then #state.decor else 0
+end
+
+local function refreshCards()
+	for _, c in cardList do
+		local it = c.item
+		local unlocked, need = unlockedOf(it)
+		local isSelected = selected == it.id and not removing
+		c.stroke.Enabled = isSelected
+		c.button.BackgroundColor3 = if unlocked then C.cream else C.creamDark
+		if not unlocked then
+			c.price.Text = need
+			c.price.TextColor3 = C.inkSoft
+		else
+			c.price.Text = Format.number(it.cost) .. " " .. T("낙곱새", "stew")
+			-- 살 수 있을 때만 고추장 빨강
+			c.price.TextColor3 = if canAfford(it) then C.red else C.inkSoft
+		end
+	end
+	for id, b in tabButtons do
+		b.BackgroundColor3 = if id == category then C.red else C.creamDark
+		b.TextColor3 = if id == category then C.cream else C.ink
+	end
+	removeButton.BackgroundColor3 = if removing then C.red else C.creamDark
+	removeButton.TextColor3 = if removing then C.cream else C.ink
+	placeButton.BackgroundColor3 = if currentValid and not removing then C.red else C.creamDark
+	placeButton.TextColor3 = if currentValid and not removing then C.cream else C.inkSoft
+
+	local cookies = if state then Format.number(state.cookies or 0) else "0"
+	local count = string.format("%d/%d", decorCount(), DecorData.MaxItems)
+	local line
+	if removing then
+		line = if touchMode then T("치울 것을 누르면 절반을 돌려받아요", "Tap an item to remove it (50% back)") else T("치울 것을 누르면 절반을 돌려받아요", "Click an item to remove it (50% back)")
+	elseif selected then
+		line = if touchMode then T("땅을 눌러 자리를 고르고 「놓기」", "Tap the ground, then Place") else T("초록일 때 누르면 놓아요 · R 돌리기", "Click when green to place · R rotate")
+	else
+		line = T("아래에서 아이템을 골라요 · 내 부지 빈 잔디에만 놓을 수 있어요", "Pick an item · place it on empty grass in your plot")
+	end
+	hint.Text = line .. '   ·   <font color="#3A2418">' .. T("가진 낙곱새 ", "Stew ") .. cookies .. '</font>   ·   ' .. T("꾸민 것 ", "Placed ") .. count
+end
+
+local function buildCards()
+	for _, c in cardList do
+		c.button:Destroy()
+	end
+	table.clear(cardList)
+	local order = 0
+	for _, it in DecorData.items do
+		if it.category ~= category then
+			continue
+		end
+		order += 1
+		local b = make("TextButton", {
+			Name = it.id,
+			Size = UDim2.fromOffset(132, 86),
+			BackgroundColor3 = C.cream,
+			Text = "",
+			AutoButtonColor = false,
+			LayoutOrder = order,
+			Parent = cards,
+		}, { corner(12) })
+		make("UIStroke", { Color = C.shadow, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Name = "Edge", Parent = b })
+		local stroke = make("UIStroke", { Color = C.red, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = false, Parent = b })
+		make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 26), Position = UDim2.fromOffset(8, 8), FontFace = BODY_FONT, TextSize = 16, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Left, TextScaled = false, TextTruncate = Enum.TextTruncate.AtEnd, Text = T(it.name, it.nameEn), Parent = b })
+		make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, 34), FontFace = BODY_FONT, TextSize = 12, TextColor3 = C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, Text = string.format(T("%d×%d칸", "%d×%d"), it.w, it.d), Parent = b })
+		local price = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 56), FontFace = BODY_FONT, TextSize = 14, TextColor3 = C.red, TextXAlignment = Enum.TextXAlignment.Left, Text = "", Parent = b })
+		local card: Card = { button = b, stroke = stroke, price = price, item = it }
+		table.insert(cardList, card)
+	end
+	cards.CanvasPosition = Vector2.zero
+end
+
+-- ---------------------------------------------------------------- 부지 · 미리보기
+local function myPlot(): Model?
+	local index = player:GetAttribute("PlotIndex")
+	local plots = workspace:FindFirstChild("Plots")
+	return if index and plots then plots:FindFirstChild("Plot" .. index) :: Model? else nil
+end
+
+local function clearGhost()
+	if ghost then
+		ghost:Destroy()
+		ghost = nil
+	end
+	ghostHighlight = nil
+	current = nil
+	currentValid = false
+end
+
+local function makeGhost(id: string)
+	clearGhost()
+	local model = DecorModels.build(id)
+	if not model then
+		return
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = false
+			d.Transparency = 0.35 + d.Transparency * 0.65
+			if d:IsA("Seat") then
+				d.Disabled = true
+			end
+		elseif d:IsA("Light") or d:IsA("ParticleEmitter") or d:IsA("SurfaceGui") then
+			(d :: any).Enabled = false
+		end
+	end
+	model.Name = "DecorGhost"
+	ghostHighlight = make("Highlight", {
+		FillTransparency = 0.6,
+		OutlineTransparency = 0.1,
+		DepthMode = Enum.HighlightDepthMode.Occluded,
+		Parent = model,
+	})
+	ghost = model
+end
+
+local function pointerRay(): Ray?
+	local camera = workspace.CurrentCamera
+	local at = if touchMode then pointer else UserInputService:GetMouseLocation()
+	if not camera or not at then
+		return nil
+	end
+	-- 마우스 좌표(GetMouseLocation)는 위쪽 막대까지 포함하고, 터치 좌표는 뺀 값이다
+	if touchMode then
+		return camera:ScreenPointToRay(at.X, at.Y)
+	end
+	return camera:ViewportPointToRay(at.X, at.Y)
+end
+
+local function castInto(targets: { Instance }): RaycastResult?
+	local ray = pointerRay()
+	if not ray then
+		return nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = targets
+	return workspace:Raycast(ray.Origin, ray.Direction * 600, params)
+end
+
+local function updateGhost()
+	local plot = myPlot()
+	local origin = plot and plot:GetAttribute("Origin")
+	local ground = plot and plot:FindFirstChild("Ground")
+	local it = selected and DecorData.byId[selected]
+	if not ghost or not it or typeof(origin) ~= "CFrame" or not ground or removing then
+		if ghost then
+			ghost.Parent = nil
+		end
+		current = nil
+		currentValid = false
+		return
+	end
+	local hit = castInto({ ground })
+	if not hit then
+		ghost.Parent = nil
+		current = nil
+		currentValid = false
+		return
+	end
+	local localPos = origin:PointToObjectSpace(hit.Position)
+	local x, z = DecorData.snap(it, localPos.X, localPos.Z, rotation)
+	local entry = { id = it.id, x = x, z = z, r = rotation }
+	local cx, cz = DecorData.center(it, x, z, rotation)
+	ghost:PivotTo(origin * CFrame.new(cx, 0, cz) * CFrame.Angles(0, -rotation * math.pi / 2, 0))
+	ghost.Parent = workspace
+	local unlocked = unlockedOf(it)
+	currentValid = state ~= nil
+		and unlocked
+		and canAfford(it)
+		and decorCount() < DecorData.MaxItems
+		and DecorData.canPlace(state.decor or {}, entry)
+	current = entry
+	if ghostHighlight then
+		ghostHighlight.FillColor = if currentValid then C.ok else C.bad
+		ghostHighlight.OutlineColor = if currentValid then C.ok else C.bad
+	end
+end
+
+local function updateHover()
+	hoverKey = nil
+	local plot = myPlot()
+	local folder = plot and plot:FindFirstChild("Decor")
+	if removing and folder then
+		local hit = castInto({ folder })
+		local inst = hit and hit.Instance
+		while inst and inst.Parent ~= folder do
+			inst = inst.Parent
+		end
+		if inst then
+			hoverKey = inst:GetAttribute("DecorKey")
+			hoverHighlight.Adornee = inst
+		end
+	end
+	hoverHighlight.Enabled = hoverKey ~= nil
+end
+
+-- ---------------------------------------------------------------- 동작
+local function chooseItem(id: string)
+	local it = DecorData.byId[id]
+	if not it or not unlockedOf(it) then
+		return
+	end
+	removing = false
+	if selected == id then
+		-- 같은 걸 다시 누르면 내려놓기
+		selected = nil
+		clearGhost()
+	else
+		selected = id
+		makeGhost(id)
+	end
+	refreshCards()
+end
+
+local function rotate()
+	rotation = (rotation + 1) % 4
+end
+
+local function setRemoving(on: boolean)
+	removing = on
+	if on then
+		selected = nil
+		clearGhost()
+	end
+	refreshCards()
+end
+
+local function act()
+	if removing then
+		if hoverKey then
+			Remotes.Decor:FireServer("remove", hoverKey)
+		end
+	elseif current and currentValid then
+		Remotes.Decor:FireServer("place", current.id, current.x, current.z, current.r)
+	end
+end
+
+local function fitBar()
+	local size = gui.AbsoluteSize
+	if size.X < 1 then
+		return
+	end
+	-- 휴대폰은 아래 왼쪽이 이동 조이스틱이라 위쪽에 둔다
+	if touchMode or size.X < 900 or size.Y < 520 then
+		barScale.Scale = math.min(1, (size.X - 20) / BAR_W, (size.Y * 0.4) / BAR_H)
+		barHolder.AnchorPoint = Vector2.new(0.5, 0)
+		barHolder.Position = UDim2.new(0.5, 0, 0, 6)
+	else
+		-- PC: 왼쪽 아래 낙곱새 카드(폭 340)를 피해서 오른쪽 아래 (꾸미는 동안 상점은 닫혀 있다)
+		barScale.Scale = math.min(1, (size.X - 380) / BAR_W, (size.Y * 0.4) / BAR_H)
+		barHolder.AnchorPoint = Vector2.new(1, 1)
+		barHolder.Position = UDim2.new(1, -14, 1, -12)
+	end
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBar)
+
+local function setDecorating(on: boolean)
+	if decorating == on then
+		return
+	end
+	decorating = on
+	gui.Enabled = on
+	if on then
+		fitBar()
+		buildCards()
+		refreshCards()
+	else
+		selected = nil
+		removing = false
+		clearGhost()
+		hoverKey = nil
+		hoverHighlight.Enabled = false
+	end
+	if (player:GetAttribute("Decorating") == true) ~= on then
+		player:SetAttribute("Decorating", on)
+	end
+end
+
+player:GetAttributeChangedSignal("Decorating"):Connect(function()
+	setDecorating(player:GetAttribute("Decorating") == true)
+end)
+
+for id, b in tabButtons do
+	b.MouseButton1Click:Connect(function()
+		category = id
+		buildCards()
+		refreshCards()
+	end)
+end
+cards.ChildAdded:Connect(function(child)
+	if child:IsA("TextButton") then
+		child.MouseButton1Click:Connect(function()
+			chooseItem(child.Name)
+		end)
+	end
+end)
+rotateButton.MouseButton1Click:Connect(rotate)
+removeButton.MouseButton1Click:Connect(function()
+	setRemoving(not removing)
+end)
+doneButton.MouseButton1Click:Connect(function()
+	setDecorating(false)
+end)
+placeButton.MouseButton1Click:Connect(act)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+	if processed then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.B then
+		setDecorating(not decorating)
+		return
+	end
+	if not decorating then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.R then
+		rotate()
+	elseif input.KeyCode == Enum.KeyCode.X then
+		setRemoving(not removing)
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not touchMode then
+		act()
+	end
+end)
+
+-- 휴대폰: 땅을 톡 누르면 미리보기를 거기로 옮긴다 (치우기 모드면 바로 치운다)
+UserInputService.TouchTap:Connect(function(positions, processed)
+	if processed or not decorating or not touchMode or #positions == 0 then
+		return
+	end
+	local p = positions[1]
+	pointer = Vector2.new(p.X, p.Y)
+	if removing then
+		updateHover()
+		act()
+	end
+end)
+
+RunService.RenderStepped:Connect(function()
+	if not decorating then
+		return
+	end
+	updateGhost()
+	updateHover()
+end)
+
+Remotes.State.OnClientEvent:Connect(function(snapshot)
+	state = snapshot
+	if decorating then
+		refreshCards()
+	end
+end)
+
+-- 놓은 직후 상태가 오기 전에도 같은 자리에 또 놓지 않게 잠깐 빨갛게
+Remotes.Purchased.OnClientEvent:Connect(function(kind)
+	if kind == "decor" and state and current then
+		table.insert(state.decor, current)
+		state.cookies -= (DecorData.byId[current.id] or { cost = 0 }).cost
+		refreshCards()
+	end
+end)

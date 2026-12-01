@@ -1,0 +1,365 @@
+--!strict
+-- 꾸미기 아이템 겉모습. 전부 블록으로 만든다 (게임 전체가 블록 느낌).
+-- 서버는 진짜 아이템을, 클라이언트는 같은 함수로 반투명 미리보기를 만든다.
+-- 모델의 기준점(Pivot)은 차지한 칸의 가운데 바닥이고, 앞(-Z)이 광장 쪽이다.
+local DecorModels = {}
+
+local C = {
+	wood = Color3.fromRGB(150, 98, 58),
+	woodDark = Color3.fromRGB(112, 70, 40),
+	leaf = Color3.fromRGB(86, 150, 64),
+	leafDark = Color3.fromRGB(62, 122, 50),
+	stone = Color3.fromRGB(160, 156, 148),
+	stoneDark = Color3.fromRGB(122, 118, 112),
+	dirt = Color3.fromRGB(120, 84, 56),
+	water = Color3.fromRGB(80, 160, 220),
+	red = Color3.fromRGB(214, 64, 36),
+	cream = Color3.fromRGB(253, 246, 232),
+	steel = Color3.fromRGB(190, 190, 196),
+	gold = Color3.fromRGB(255, 196, 48),
+	lamp = Color3.fromRGB(255, 226, 150),
+	pink = Color3.fromRGB(255, 140, 190),
+	orange = Color3.fromRGB(246, 128, 70),
+	cow = Color3.fromRGB(245, 245, 240),
+	ink = Color3.fromRGB(40, 32, 28),
+}
+
+type Props = { [string]: any }
+
+local function add(model: Model, props: Props): BasePart
+	local className = props.Class or "Part"
+	local p = Instance.new(className) :: BasePart
+	p.Anchored = true
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Material = Enum.Material.SmoothPlastic
+	for k, v in props do
+		if k ~= "Class" and k ~= "At" then
+			(p :: any)[k] = v
+		end
+	end
+	if props.At then
+		p.CFrame = props.At
+	end
+	p.Parent = model
+	return p
+end
+
+local function box(model: Model, size: Vector3, at: CFrame, color: Color3, extra: Props?): BasePart
+	local props: Props = { Size = size, At = at, Color = color }
+	for k, v in extra or {} do
+		props[k] = v
+	end
+	return add(model, props)
+end
+
+local function ball(model: Model, d: number, at: CFrame, color: Color3, extra: Props?): BasePart
+	local props: Props = { Shape = Enum.PartType.Ball, Size = Vector3.new(d, d, d), At = at, Color = color }
+	for k, v in extra or {} do
+		props[k] = v
+	end
+	return add(model, props)
+end
+
+-- 세운 원통 (높이 h, 지름 d)
+local function cylinder(model: Model, h: number, d: number, at: CFrame, color: Color3, extra: Props?): BasePart
+	local props: Props = { Shape = Enum.PartType.Cylinder, Size = Vector3.new(h, d, d), At = at * CFrame.Angles(0, 0, math.rad(90)), Color = color }
+	for k, v in extra or {} do
+		props[k] = v
+	end
+	return add(model, props)
+end
+
+local function light(parent: BasePart, color: Color3, range: number)
+	local l = Instance.new("PointLight")
+	l.Color = color
+	l.Range = range
+	l.Brightness = 1.2
+	l.Parent = parent
+end
+
+local function at(x: number, y: number, z: number): CFrame
+	return CFrame.new(x, y, z)
+end
+
+local builders: { [string]: (Model) -> () } = {}
+
+-- ---------------------------------------------------------------- 자연
+builders.bush = function(m)
+	ball(m, 3, at(-0.4, 1.3, 0.3), C.leaf)
+	ball(m, 2.4, at(0.9, 1.1, -0.4), C.leafDark)
+	ball(m, 2, at(0.2, 2.2, -0.2), C.leaf)
+end
+
+builders.rock = function(m)
+	box(m, Vector3.new(3, 1.8, 2.6), at(0, 0.9, 0) * CFrame.Angles(0, math.rad(20), math.rad(6)), C.stone, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(1.4, 1, 1.4), at(1.2, 0.5, 1), C.stoneDark, { Material = Enum.Material.Slate })
+end
+
+builders.flower_bed = function(m)
+	box(m, Vector3.new(3.8, 0.6, 3.8), at(0, 0.3, 0), C.dirt, { Material = Enum.Material.Ground })
+	local colors = { C.red, C.pink, C.gold, C.cream, C.red, C.pink, C.gold, C.cream, C.red }
+	local k = 0
+	for i = -1, 1 do
+		for j = -1, 1 do
+			k += 1
+			box(m, Vector3.new(0.25, 0.9, 0.25), at(i * 1.15, 1.05, j * 1.15), C.leafDark, { CanCollide = false })
+			ball(m, 0.8, at(i * 1.15, 1.6, j * 1.15), colors[k], { CanCollide = false })
+		end
+	end
+end
+
+builders.tree = function(m)
+	cylinder(m, 5, 1.3, at(0, 2.5, 0), C.woodDark, { Material = Enum.Material.Wood })
+	box(m, Vector3.new(5.4, 3.2, 5.4), at(0, 6, 0), C.leaf)
+	box(m, Vector3.new(3.6, 2.4, 3.6), at(0, 8.6, 0) * CFrame.Angles(0, math.rad(45), 0), C.leafDark)
+end
+
+builders.pond = function(m)
+	for _, side in { { 0, -2.7, 7.8, 0.6 }, { 0, 2.7, 7.8, 0.6 }, { -3.7, 0, 0.6, 5.4 }, { 3.7, 0, 0.6, 5.4 } } do
+		box(m, Vector3.new(side[3], 0.7, side[4]), at(side[1], 0.35, side[2]), C.stone, { Material = Enum.Material.Slate })
+	end
+	box(m, Vector3.new(6.8, 0.3, 4.8), at(0, 0.3, 0), C.water, { Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false })
+	cylinder(m, 0.12, 1.4, at(-1.5, 0.48, 0.8), C.leaf, { CanCollide = false })
+	cylinder(m, 0.12, 1, at(1.6, 0.48, -0.9), C.leaf, { CanCollide = false })
+	ball(m, 0.5, at(-1.5, 0.6, 0.8), C.pink, { CanCollide = false })
+end
+
+-- ---------------------------------------------------------------- 가게
+local function seat(m: Model, size: Vector3, cf: CFrame, color: Color3)
+	add(m, { Class = "Seat", Size = size, At = cf, Color = color, Material = Enum.Material.WoodPlanks })
+end
+
+builders.chair = function(m)
+	seat(m, Vector3.new(1.8, 0.3, 1.8), at(0, 1.6, 0), C.wood)
+	for _, x in { -0.75, 0.75 } do
+		for _, z in { -0.75, 0.75 } do
+			box(m, Vector3.new(0.25, 1.5, 0.25), at(x, 0.75, z), C.woodDark)
+		end
+	end
+	box(m, Vector3.new(1.8, 1.8, 0.25), at(0, 2.6, 0.8), C.wood)
+end
+
+builders.table = function(m)
+	cylinder(m, 0.3, 3.4, at(0, 2.4, 0), C.wood, { Material = Enum.Material.WoodPlanks })
+	cylinder(m, 2.2, 0.4, at(0, 1.15, 0), C.woodDark)
+	cylinder(m, 0.2, 1.8, at(0, 0.1, 0), C.woodDark)
+	-- 작은 낙곱새 냄비
+	cylinder(m, 0.6, 1.4, at(0, 2.85, 0), Color3.fromRGB(60, 52, 50), { Material = Enum.Material.Metal, CanCollide = false })
+	cylinder(m, 0.1, 1.2, at(0, 3.15, 0), C.red, { CanCollide = false })
+end
+
+builders.lantern = function(m)
+	box(m, Vector3.new(0.3, 4.4, 0.3), at(0, 2.2, 0.5), C.woodDark)
+	box(m, Vector3.new(1.4, 0.2, 0.2), at(0, 4.3, 0), C.woodDark)
+	local bulb = ball(m, 1.5, at(0, 3.2, -0.3), C.red, { Material = Enum.Material.Neon, CanCollide = false })
+	light(bulb, Color3.fromRGB(255, 120, 80), 12)
+end
+
+builders.banner = function(m)
+	box(m, Vector3.new(0.3, 7, 0.3), at(0.8, 3.5, 0), C.woodDark)
+	local flag = box(m, Vector3.new(1.5, 4, 0.15), at(0, 4.6, 0), C.red, { CanCollide = false })
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+		gui.PixelsPerStud = 40
+		gui.LightInfluence = 0
+		gui.Parent = flag
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.TextColor3 = C.cream
+		label.Font = Enum.Font.GothamBlack
+		label.TextScaled = true
+		label.Text = "낙\n곱\n새"
+		label.Parent = gui
+	end
+end
+
+builders.parasol = function(m)
+	box(m, Vector3.new(0.3, 6, 0.3), at(0, 3, 0), C.steel, { Material = Enum.Material.Metal })
+	cylinder(m, 0.4, 5.2, at(0, 6, 0), C.red, { CanCollide = false })
+	cylinder(m, 0.5, 3, at(0, 6.3, 0), C.cream, { CanCollide = false })
+	ball(m, 0.6, at(0, 6.6, 0), C.red, { CanCollide = false })
+end
+
+builders.pyeongsang = function(m)
+	seat(m, Vector3.new(7.6, 0.6, 5.6), at(0, 1.6, 0), C.wood)
+	for _, x in { -3.4, 3.4 } do
+		for _, z in { -2.4, 2.4 } do
+			box(m, Vector3.new(0.6, 1.3, 0.6), at(x, 0.65, z), C.woodDark)
+		end
+	end
+	-- 방석 둘
+	box(m, Vector3.new(1.6, 0.3, 1.6), at(-1.8, 2.05, 0), C.red, { CanCollide = false })
+	box(m, Vector3.new(1.6, 0.3, 1.6), at(1.8, 2.05, 0), C.red, { CanCollide = false })
+end
+
+-- ---------------------------------------------------------------- 울타리·길
+builders.path_tile = function(m)
+	box(m, Vector3.new(1.8, 0.2, 1.8), at(-0.95, 0.1, -0.95), C.stone, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(1.8, 0.2, 1.8), at(0.95, 0.1, -0.95), C.stoneDark, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(1.8, 0.2, 1.8), at(-0.95, 0.1, 0.95), C.stoneDark, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(1.8, 0.2, 1.8), at(0.95, 0.1, 0.95), C.stone, { Material = Enum.Material.Slate })
+end
+
+builders.fence = function(m)
+	for _, x in { -1.7, 1.7 } do
+		box(m, Vector3.new(0.5, 3, 0.5), at(x, 1.5, 0), C.woodDark)
+	end
+	box(m, Vector3.new(4, 0.4, 0.25), at(0, 2.2, 0), C.wood)
+	box(m, Vector3.new(4, 0.4, 0.25), at(0, 1.2, 0), C.wood)
+end
+
+builders.stone_wall = function(m)
+	box(m, Vector3.new(2, 1.2, 1.6), at(-1, 0.6, 0), C.stone, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(2, 1.2, 1.6), at(1, 0.6, 0), C.stoneDark, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(2, 1.1, 1.5), at(0, 1.75, 0), C.stone, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(1, 1.1, 1.5), at(-1.5, 1.75, 0), C.stoneDark, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(1, 1.1, 1.5), at(1.5, 1.75, 0), C.stoneDark, { Material = Enum.Material.Slate })
+end
+
+builders.street_lamp = function(m)
+	cylinder(m, 0.4, 1.4, at(0, 0.2, 0), C.ink, { Material = Enum.Material.Metal })
+	cylinder(m, 7.5, 0.35, at(0, 4, 0), C.ink, { Material = Enum.Material.Metal })
+	box(m, Vector3.new(1.2, 0.2, 1.2), at(0, 8.4, 0), C.ink, { Material = Enum.Material.Metal })
+	local lamp = box(m, Vector3.new(0.9, 1, 0.9), at(0, 7.8, 0), C.lamp, { Material = Enum.Material.Neon, CanCollide = false })
+	light(lamp, C.lamp, 16)
+end
+
+-- ---------------------------------------------------------------- 특별
+local function pedestal(m: Model, size: number, color: Color3?)
+	box(m, Vector3.new(size, 1, size), at(0, 0.5, 0), color or C.stone, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(size - 0.8, 0.4, size - 0.8), at(0, 1.2, 0), C.stoneDark, { Material = Enum.Material.Slate })
+end
+
+builders.fountain = function(m)
+	for _, side in { { 0, -3.6, 8, 0.8 }, { 0, 3.6, 8, 0.8 }, { -3.6, 0, 0.8, 6.4 }, { 3.6, 0, 0.8, 6.4 } } do
+		box(m, Vector3.new(side[3], 1.4, side[4]), at(side[1], 0.7, side[2]), C.stone, { Material = Enum.Material.Slate })
+	end
+	box(m, Vector3.new(6.4, 0.3, 6.4), at(0, 1.1, 0), C.water, { Material = Enum.Material.Glass, Transparency = 0.2, CanCollide = false })
+	cylinder(m, 3, 1, at(0, 2.5, 0), C.stone, { Material = Enum.Material.Slate })
+	cylinder(m, 0.4, 3, at(0, 4, 0), C.stone, { Material = Enum.Material.Slate })
+	local spout = ball(m, 0.8, at(0, 4.5, 0), C.water, { Material = Enum.Material.Glass, Transparency = 0.3, CanCollide = false })
+	local water = Instance.new("ParticleEmitter")
+	water.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	water.Color = ColorSequence.new(Color3.fromRGB(170, 220, 255))
+	water.Size = NumberSequence.new(0.4)
+	water.Lifetime = NumberRange.new(0.8, 1.1)
+	water.Rate = 30
+	water.Speed = NumberRange.new(6, 8)
+	water.SpreadAngle = Vector2.new(18, 18)
+	water.Acceleration = Vector3.new(0, -20, 0)
+	water.EmissionDirection = Enum.NormalId.Top
+	water.Parent = spout
+end
+
+builders.octopus_statue = function(m)
+	pedestal(m, 5)
+	local red = Color3.fromRGB(200, 70, 80)
+	ball(m, 3, at(0, 4.2, 0), red, { Material = Enum.Material.Marble })
+	ball(m, 0.6, at(-0.6, 4.3, -1.35), C.cream)
+	ball(m, 0.6, at(0.6, 4.3, -1.35), C.cream)
+	ball(m, 0.3, at(-0.6, 4.3, -1.6), C.ink)
+	ball(m, 0.3, at(0.6, 4.3, -1.6), C.ink)
+	for k = 1, 8 do
+		local a = (k - 1) / 8 * math.pi * 2
+		local dir = Vector3.new(math.cos(a), 0, math.sin(a))
+		local base = Vector3.new(0, 2.8, 0) + dir * 0.9
+		add(m, {
+			Shape = Enum.PartType.Cylinder,
+			Size = Vector3.new(2.2, 0.5, 0.5),
+			At = CFrame.lookAt(base + dir * 0.9 - Vector3.new(0, 0.6, 0), base + dir * 2) * CFrame.Angles(0, math.rad(90), 0),
+			Color = red,
+			Material = Enum.Material.Marble,
+			CanCollide = false,
+		})
+	end
+end
+
+builders.cow_statue = function(m)
+	pedestal(m, 5.6)
+	box(m, Vector3.new(2, 1.8, 3.4), at(0, 3.6, 0.3), C.cow)
+	box(m, Vector3.new(1.4, 1.4, 1.3), at(0, 4.2, -1.9), C.cow)
+	box(m, Vector3.new(1, 0.6, 0.3), at(0, 3.8, -2.6), C.pink)
+	box(m, Vector3.new(0.8, 0.8, 0.1), at(0.6, 3.9, 0.9), C.ink)
+	box(m, Vector3.new(0.9, 0.7, 0.1), at(-0.5, 3.4, -0.4), C.ink)
+	box(m, Vector3.new(0.25, 0.5, 0.25), at(-0.55, 5.1, -1.9), C.cream)
+	box(m, Vector3.new(0.25, 0.5, 0.25), at(0.55, 5.1, -1.9), C.cream)
+	for _, x in { -0.65, 0.65 } do
+		for _, z in { -0.9, 1.5 } do
+			box(m, Vector3.new(0.5, 1.3, 0.5), at(x, 2.05, z), C.cow)
+		end
+	end
+end
+
+builders.shrimp_statue = function(m)
+	pedestal(m, 5)
+	-- 몸통 마디를 반원으로 둥글게
+	for k = 0, 6 do
+		local a = math.rad(200 - k * 30)
+		local size = 1.5 - k * 0.12
+		ball(m, size, at(math.cos(a) * 1.5, 3.6 + math.sin(a) * 1.5, 0), C.orange, { Material = Enum.Material.Marble })
+	end
+	ball(m, 0.35, at(-1.5, 3.4, -0.55), C.ink)
+	box(m, Vector3.new(0.1, 0.1, 2.5), at(-1.6, 3.2, -1.2) * CFrame.Angles(math.rad(-20), 0, 0), C.orange, { CanCollide = false })
+	box(m, Vector3.new(1.2, 0.3, 0.8), at(1.4, 4.8, 0), C.orange, { CanCollide = false })
+end
+
+builders.golden_stew = function(m)
+	pedestal(m, 5, C.gold)
+	cylinder(m, 1.8, 4, at(0, 2.3, 0), C.gold, { Material = Enum.Material.Metal })
+	cylinder(m, 0.3, 3.5, at(0, 3.25, 0), C.red, { Material = Enum.Material.Neon, CanCollide = false })
+	for _, x in { -2.3, 2.3 } do
+		box(m, Vector3.new(0.8, 0.3, 0.6), at(x, 2.9, 0), C.gold, { Material = Enum.Material.Metal })
+	end
+	local top = ball(m, 1, at(0, 3.6, 0), C.gold, { Material = Enum.Material.Neon, CanCollide = false })
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(C.gold)
+	sparkle.Size = NumberSequence.new(0.6)
+	sparkle.Lifetime = NumberRange.new(1, 1.6)
+	sparkle.Rate = 8
+	sparkle.Speed = NumberRange.new(1, 2)
+	sparkle.SpreadAngle = Vector2.new(60, 60)
+	sparkle.Parent = top
+	light(top, C.gold, 14)
+end
+
+builders.jellyfish_lamp = function(m)
+	box(m, Vector3.new(0.25, 3.4, 0.25), at(0, 1.7, 0.6), C.steel, { Material = Enum.Material.Metal })
+	box(m, Vector3.new(0.25, 0.25, 0.9), at(0, 3.4, 0.25), C.steel, { Material = Enum.Material.Metal })
+	local dome = ball(m, 1.6, at(0, 2.8, -0.2), C.pink, { Material = Enum.Material.Neon, Transparency = 0.25, CanCollide = false })
+	for k = 0, 3 do
+		local a = k / 4 * math.pi * 2
+		box(m, Vector3.new(0.12, 1.2, 0.12), at(math.cos(a) * 0.4, 1.7, -0.2 + math.sin(a) * 0.4), C.pink, { Transparency = 0.3, CanCollide = false })
+	end
+	light(dome, C.pink, 12)
+end
+
+builders.scarecrow = function(m)
+	box(m, Vector3.new(0.4, 5.5, 0.4), at(0, 2.75, 0), C.woodDark)
+	box(m, Vector3.new(3.6, 0.35, 0.35), at(0, 4, 0), C.woodDark)
+	box(m, Vector3.new(1.8, 2, 0.8), at(0, 3.6, 0), C.red)
+	ball(m, 1.4, at(0, 5.3, 0), Color3.fromRGB(230, 200, 140))
+	cylinder(m, 0.2, 2.6, at(0, 5.95, 0), Color3.fromRGB(220, 180, 70))
+	cylinder(m, 0.7, 1.2, at(0, 6.3, 0), Color3.fromRGB(220, 180, 70))
+	for _, x in { -1.6, 1.6 } do
+		box(m, Vector3.new(0.5, 0.5, 0.5), at(x, 3.8, 0), Color3.fromRGB(220, 180, 70), { CanCollide = false })
+	end
+end
+
+function DecorModels.build(id: string): Model?
+	local builder = builders[id]
+	if not builder then
+		return nil
+	end
+	local model = Instance.new("Model")
+	model.Name = id
+	builder(model)
+	model.WorldPivot = CFrame.new()
+	return model
+end
+
+return DecorModels
