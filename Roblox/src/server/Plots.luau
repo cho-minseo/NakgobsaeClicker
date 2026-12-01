@@ -12,6 +12,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameData = require(Shared.GameData)
 local Economy = require(Shared.Economy)
 local HomeShop = require(script.Parent.HomeShop)
+local BuildingArt = require(script.Parent.BuildingArt)
 
 local Plots = {}
 
@@ -330,7 +331,8 @@ local function buildBuilding(plot: Plot, i: number, stage: number, animate: bool
 	local base = plot.origin * slotOffset(i)
 	local height = 6 + stage * 3
 	local custom = ServerStorage:FindFirstChild("BuildingModels")
-	local template = custom and custom:FindFirstChild(info.id)
+	-- 직접 만든 모양(BuildingArt)이 있으면 그걸, 없으면 스토어에서 가져온 모델을 쓴다
+	local template = BuildingArt.build(info.id) or (custom and custom:FindFirstChild(info.id))
 	local main: BasePart
 	local modelScale = 1 -- 가져온 모델을 몇 배로 키웠는지 (알바생도 같은 비율로 키워 수레와 키를 맞춘다)
 

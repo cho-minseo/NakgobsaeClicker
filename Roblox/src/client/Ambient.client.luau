@@ -4,6 +4,7 @@
 --  · ChaseBulbs: 가게 줄 전구가 차례로 반짝
 --  · GoldenSpin: 황금 낙곱새가 둥실둥실 떠서 빙글빙글
 --  · Ripe: 밭에서 익은 채소가 통통 튄다 (수확하라는 신호)
+--  · Spin: 새우 양식장 물레방아처럼 제자리에서 도는 것 (모델 기준점의 X축으로, 속성 Speed 라디안/초)
 --  · Jelly: 헤엄 구간 해파리가 물 위를 좌우로 오가며 출렁 (서버가 맞았는지 재는 식과 같다: z = sin(t·Speed + Phase)·Amp)
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
@@ -17,6 +18,7 @@ local bulbFolders: { [Instance]: boolean } = {}
 local goldens: { [Model]: { base: CFrame, born: number } } = {}
 local jellies: { [Model]: { base: CFrame, amp: number, speed: number, phase: number } } = {}
 local ripes: { [Model]: { base: CFrame, phase: number } } = {}
+local spins: { [Model]: { base: CFrame, speed: number } } = {}
 
 -- 서버에서 막 생긴 모델은 부품이 몇 프레임에 걸쳐 내려온다. 준비될 때까지 잠깐 기다렸다 붙인다.
 local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
@@ -103,6 +105,17 @@ end, function(m)
 	goldens[m :: Model] = nil
 end)
 
+watch("Spin", function(m)
+	-- 건물이 솟아오르는 연출(0.7초)이 끝난 뒤 자리를 기억한다
+	task.delay(1, function()
+		if m:IsA("Model") and m.Parent and m.PrimaryPart and m:HasTag("Spin") then
+			spins[m] = { base = m:GetPivot(), speed = tonumber(m:GetAttribute("Speed")) or 2 }
+		end
+	end)
+end, function(m)
+	spins[m :: Model] = nil
+end)
+
 watch("Jelly", function(m)
 	whenReady(m, function()
 		return (m :: Model).PrimaryPart ~= nil and m:GetAttribute("Amp") ~= nil
@@ -143,6 +156,14 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		local hop = math.abs(math.sin(t * 5 + info.phase)) * 0.5
 		model:PivotTo(info.base + Vector3.new(0, hop, 0))
+	end
+
+	for model, info in spins do
+		if not model.Parent then
+			spins[model] = nil
+			continue
+		end
+		model:PivotTo(info.base * CFrame.Angles(t * info.speed, 0, 0))
 	end
 
 	local serverT = workspace:GetServerTimeNow()
