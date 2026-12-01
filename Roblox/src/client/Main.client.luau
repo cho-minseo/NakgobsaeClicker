@@ -917,6 +917,12 @@ local function updateTutorial()
 	if tutorialDone or not state then
 		return
 	end
+	if (state.rebirths or 0) > 0 then
+		tutorialDone = true
+		hideArrow()
+		setLadleGlow(false)
+		return
+	end
 	if totalBuildings() > 0 then
 		tutorialDone = true
 		hideArrow()
@@ -1449,13 +1455,141 @@ Remotes.Announce.OnClientEvent:Connect(function(kind)
 	end
 end)
 
+-- ---------- 환생: 버튼은 환생할 수 있을 때만 빨강. 누르면 확인 창.
+local rebirthFace = card({ Name = "RebirthToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -400, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+local rebirthHolder = rebirthFace.Parent :: Frame
+local rebirthButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("환생", "Rebirth"), Parent = rebirthFace })
+
+local rebirthPanelHolder = make("Frame", {
+	Name = "RebirthPanel",
+	Size = UDim2.fromOffset(440, 320),
+	Position = UDim2.fromScale(0.5, 0.5),
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	BackgroundColor3 = C.shadow,
+	Visible = false,
+	ZIndex = 20,
+	Parent = gui,
+}, { corner(18) })
+local rebirthPanelScale = make("UIScale", { Parent = rebirthPanelHolder })
+local rebirthPanel = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), BackgroundColor3 = C.cream, ZIndex = 20, Parent = rebirthPanelHolder }, { corner(18) })
+make("UIPadding", { PaddingTop = UDim.new(0, 16), PaddingBottom = UDim.new(0, 16), PaddingLeft = UDim.new(0, 20), PaddingRight = UDim.new(0, 20), Parent = rebirthPanel })
+local function panelText(props): TextLabel
+	props.Parent = rebirthPanel
+	local label = text(props)
+	label.ZIndex = 21
+	return label
+end
+local rebirthTitle = panelText({ Size = UDim2.new(1, -50, 0, 34), Font = TITLE_FONT, TextSize = 28, Text = T("환생", "Rebirth") })
+local rebirthClose = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, 0, 0, -4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.ink, Text = "X", ZIndex = 21, Parent = rebirthPanel }, { corner(12) })
+local rebirthMult = panelText({ Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 44), Font = TITLE_FONT, TextSize = 26, Rich = true, AlignX = Enum.TextXAlignment.Center, Text = "" })
+local rebirthMultSub = panelText({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 84), TextSize = 14, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Center, Text = T("모든 수입에 곱해져요", "Applies to all income") })
+local barBack = make("Frame", { Name = "Bar", Size = UDim2.new(1, 0, 0, 26), Position = UDim2.fromOffset(0, 116), BackgroundColor3 = C.creamDark, ZIndex = 21, Parent = rebirthPanel }, { corner(13) })
+local barFill = make("Frame", { Name = "Fill", Size = UDim2.fromScale(0, 1), BackgroundColor3 = C.red, ZIndex = 22, Parent = barBack }, { corner(13) })
+local barLabel = text({ Parent = barBack, TextSize = 14, AlignX = Enum.TextXAlignment.Center, Text = "" })
+barLabel.ZIndex = 23
+local rebirthGoalLine = panelText({ Size = UDim2.new(1, 0, 0, 20), Position = UDim2.fromOffset(0, 146), TextSize = 14, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Center, Text = "" })
+panelText({
+	Size = UDim2.new(1, 0, 0, 44),
+	Position = UDim2.fromOffset(0, 178),
+	TextSize = 15,
+	Rich = true,
+	Wrapped = true,
+	AlignY = Enum.TextYAlignment.Top,
+	Text = T(
+		'<font color="#E2402A">처음으로</font>  낙곱새 · 건물 · 업그레이드\n<font color="#4E8A3A">그대로</font>  바다·농장 도감 · 달리기 신발 · 게임패스',
+		'<font color="#E2402A">Reset</font>  stew · buildings · upgrades\n<font color="#4E8A3A">Kept</font>  sea & farm index · running shoes · game pass'
+	),
+})
+local doRebirthHolder = make("Frame", { Name = "DoRebirth", Size = UDim2.new(1, 0, 0, 52), Position = UDim2.new(0, 0, 1, 0), AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = C.shadow, ZIndex = 21, Parent = rebirthPanel }, { corner(14) })
+local doRebirth = make("TextButton", { Name = "Face", Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.inkSoft, Text = "", AutoButtonColor = false, ZIndex = 22, Parent = doRebirthHolder }, { corner(14) })
+
+local function rebirthReady(): boolean
+	return state ~= nil and (state.runBaked or 0) >= Economy.rebirthGoal(state.rebirths or 0)
+end
+
+local function refreshRebirth()
+	if not state then
+		return
+	end
+	local n = state.rebirths or 0
+	local ready = rebirthReady()
+	-- 버튼: 할 수 있을 때만 고추장 빨강
+	rebirthFace.BackgroundColor3 = if ready then C.red else C.cream
+	rebirthHolder.BackgroundColor3 = if ready then C.redDark else C.shadow
+	rebirthButton.TextColor3 = if ready then C.cream else C.ink
+	rebirthButton.Text = if n > 0 then T("환생 " .. n, "Rebirth " .. n) else T("환생", "Rebirth")
+	if not rebirthPanelHolder.Visible then
+		return
+	end
+	local now, nextMult = Economy.rebirthMultiplier(n), Economy.rebirthMultiplier(n + 1)
+	rebirthTitle.Text = if n > 0 then T("환생 " .. n .. "번째 → " .. (n + 1) .. "번째", "Rebirth " .. n .. " → " .. (n + 1)) else T("첫 환생", "First rebirth")
+	rebirthMult.Text = string.format('×%s  →  <font color="#E2402A">×%s</font>', Format.number(now, true), Format.number(nextMult, true))
+	local goal = Economy.rebirthGoal(n)
+	local have = math.min(state.runBaked or 0, goal)
+	barFill.Size = UDim2.fromScale(math.clamp(have / goal, 0, 1), 1)
+	barLabel.Text = Format.number(have) .. " / " .. Format.number(goal)
+	barLabel.TextColor3 = if ready then C.cream else C.ink
+	rebirthGoalLine.Text = T("이번 판에 번 낙곱새가 목표를 넘으면 환생할 수 있어요", "Bake enough stew this run to rebirth")
+	doRebirth.BackgroundColor3 = if ready then C.red else C.creamDark
+	doRebirthHolder.BackgroundColor3 = if ready then C.redDark else C.shadow
+	doRebirth.TextColor3 = if ready then C.cream else C.inkSoft
+	doRebirth.Text = if ready then T("환생하기", "Rebirth now") else T("아직 부족해요", "Not yet")
+end
+
+local function fitRebirthPanel()
+	local size = gui.AbsoluteSize
+	rebirthPanelScale.Scale = math.min(1, (size.X - 24) / 440, (size.Y - 24) / 320)
+end
+rebirthButton.MouseButton1Click:Connect(function()
+	rebirthPanelHolder.Visible = not rebirthPanelHolder.Visible
+	if rebirthPanelHolder.Visible then
+		panelHolder.Visible = false
+		fitRebirthPanel()
+		refreshRebirth()
+	end
+	playSfx("tap", 0.05)
+end)
+rebirthClose.MouseButton1Click:Connect(function()
+	rebirthPanelHolder.Visible = false
+	playSfx("tap", 0.05)
+end)
+doRebirth.MouseButton1Click:Connect(function()
+	playSfx("tap", 0.05)
+	if rebirthReady() then
+		Remotes.Buy:FireServer("rebirth", 0)
+	end
+end)
+Remotes.State.OnClientEvent:Connect(refreshRebirth)
+task.spawn(function()
+	while true do
+		task.wait(0.25)
+		refreshRebirth()
+	end
+end)
+Remotes.Purchased.OnClientEvent:Connect(function(kind, count)
+	if kind == "rebirth" then
+		rebirthPanelHolder.Visible = false
+		toast(T("환생 " .. tostring(count) .. "번째!", "Rebirth " .. tostring(count) .. "!"), T("이제 모든 수입 ×", "All income ×") .. Format.number(Economy.rebirthMultiplier(count), true), true, 5)
+		playSfx("win")
+		bumpCounter(1.3)
+	end
+end)
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if kind == "rebirth" and typeof(info) == "table" and info.self ~= player then
+		toast(T(tostring(info.name) .. " 님이 환생!", tostring(info.name) .. " reborn!"), T("환생 " .. tostring(info.count) .. "번째", "Rebirth " .. tostring(info.count)), false, 3)
+	end
+end)
+
 -- 도감 버튼 자리: PC는 상점 버튼 왼쪽, 휴대폰은 상점 버튼 바로 아래
 local function placeIndexButton()
 	task.defer(function()
 		local s = if compact then 0.85 else 1
 		scaleOf(indexHolder).Scale = s
 		scaleOf(passHolder).Scale = s
+		scaleOf(rebirthHolder).Scale = s
 		if compact then
+			rebirthHolder.AnchorPoint = Vector2.new(0, 0.5)
+			rebirthHolder.Position = UDim2.new(0, 10, 0.42, (if passHolder.Visible then 150 else 100) * s)
 			indexHolder.AnchorPoint = Vector2.new(0, 0.5)
 			indexHolder.Position = UDim2.new(0, 10, 0.42, 50 * s)
 			passHolder.AnchorPoint = Vector2.new(0, 0.5)
@@ -1467,11 +1601,14 @@ local function placeIndexButton()
 			indexHolder.Position = UDim2.new(1, -144, 1, -12)
 			passHolder.AnchorPoint = Vector2.new(1, 1)
 			passHolder.Position = UDim2.new(1, -272, 1, -12)
+			rebirthHolder.AnchorPoint = Vector2.new(1, 1)
+			rebirthHolder.Position = UDim2.new(1, if passHolder.Visible then -400 else -272, 1, -12)
 			carryBanner.Position = UDim2.new(0.5, 0, 1, -170)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 1)
 		end
 		scaleOf(carryBanner).Scale = uiScale
 		fitPanel()
+		fitRebirthPanel()
 	end)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeIndexButton)

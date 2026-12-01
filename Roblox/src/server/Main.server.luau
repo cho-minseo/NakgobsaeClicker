@@ -59,9 +59,10 @@ end
 local plazaGoldenTimer = 0
 local plazaGoldenUp = false
 
--- 게임패스 배율 (모든 수입에 곱한다)
+-- 게임패스 × 환생 배율 (모든 수입에 곱한다)
 local function incomeMult(session: Session): number
-	return if session.doubleIncome then Passes.double.multiplier else 1
+	local pass = if session.doubleIncome then Passes.double.multiplier else 1
+	return pass * Economy.rebirthMultiplier(session.state.rebirths)
 end
 
 local function cpsNow(session: Session): number
@@ -84,6 +85,8 @@ local function snapshot(session: Session)
 		friendBoost = session.friendBoost,
 		found = s.found,
 		speedLevel = s.speedLevel,
+		rebirths = s.rebirths,
+		runBaked = s.runBaked,
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
 		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
 		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
@@ -100,12 +103,55 @@ local function sync(player: Player, session: Session)
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
 		(stats:FindFirstChild("낙곱새") :: StringValue).Value = Format.number(session.state.cookies)
+		local rebirthStat = stats:FindFirstChild("환생") :: IntValue?
+		if rebirthStat then
+			rebirthStat.Value = session.state.rebirths
+		end
 	end
+end
+
+-- 머리 위 "환생 N" 표 (한 번이라도 환생했을 때만)
+local function updateRebirthTag(player: Player, rebirths: number)
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if not head then
+		return
+	end
+	local tag = head:FindFirstChild("RebirthTag") :: BillboardGui?
+	if rebirths <= 0 then
+		if tag then
+			tag:Destroy()
+		end
+		return
+	end
+	if not tag then
+		local billboard = Instance.new("BillboardGui")
+		billboard.Name = "RebirthTag"
+		billboard.Size = UDim2.fromOffset(120, 30)
+		billboard.StudsOffset = Vector3.new(0, 2.6, 0)
+		billboard.MaxDistance = 80
+		billboard.LightInfluence = 0
+		local label = Instance.new("TextLabel")
+		label.Name = "Label"
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundColor3 = Color3.fromRGB(226, 64, 42)
+		label.TextColor3 = Color3.fromRGB(253, 246, 232)
+		label.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+		label.TextSize = 18
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(0, 15)
+		round.Parent = label
+		label.Parent = billboard
+		billboard.Parent = head
+		tag = billboard
+	end
+	((tag :: BillboardGui):FindFirstChild("Label") :: TextLabel).Text = "환생 " .. rebirths
 end
 
 local function earn(session: Session, amount: number)
 	session.state.cookies += amount
 	session.state.totalBaked += amount
+	session.state.runBaked += amount
 end
 
 local function teleportToPlot(player: Player, session: Session)
@@ -216,6 +262,9 @@ local function onPlayerAdded(player: Player)
 	cookies.Name = "낙곱새"
 	cookies.Value = "…"
 	cookies.Parent = stats
+	local rebirthStat = Instance.new("IntValue")
+	rebirthStat.Name = "환생"
+	rebirthStat.Parent = stats
 	stats.Parent = player
 
 	local ok, state, savedAt = PlayerData.load(player)
@@ -309,6 +358,16 @@ local function onPlayerAdded(player: Player)
 				sync(player, session)
 			end
 		end)
+		-- player:SetAttribute("DebugRebirths", 숫자): 환생 횟수를 바꾼다
+		player:GetAttributeChangedSignal("DebugRebirths"):Connect(function()
+			local n = tonumber(player:GetAttribute("DebugRebirths"))
+			if n then
+				player:SetAttribute("DebugRebirths", nil)
+				session.state.rebirths = math.max(0, math.floor(n))
+				updateRebirthTag(player, session.state.rebirths)
+				sync(player, session)
+			end
+		end)
 		-- player:SetAttribute("DebugFarm", true): 시골 장터 입구로 보낸다
 		player:GetAttributeChangedSignal("DebugFarm"):Connect(function()
 			if player:GetAttribute("DebugFarm") then
@@ -335,11 +394,14 @@ local function onPlayerAdded(player: Player)
 		end)
 	end
 
-	player.CharacterAdded:Connect(function()
+	player.CharacterAdded:Connect(function(character)
 		task.defer(teleportToPlot, player, session)
+		character:WaitForChild("Head", 5)
+		updateRebirthTag(player, session.state.rebirths)
 	end)
 	if player.Character then
 		teleportToPlot(player, session)
+		updateRebirthTag(player, session.state.rebirths)
 	end
 end
 
@@ -518,6 +580,24 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 		state.speedLevel = level + 1
 		Expedition.refreshSpeed(player)
 		Remotes.Purchased:FireClient(player, "speed", state.speedLevel)
+	elseif kind == "rebirth" then
+		-- 낙곱새·건물·업그레이드·손으로 번 양을 처음으로. 도감·신발·게임패스·누적 기록은 그대로.
+		if state.runBaked < Economy.rebirthGoal(state.rebirths) then
+			return
+		end
+		local fresh = Economy.newState()
+		state.cookies = 0
+		state.handmade = 0
+		state.runBaked = 0
+		state.buildings = fresh.buildings
+		state.upgrades = fresh.upgrades
+		state.rebirths += 1
+		recalc(session)
+		Plots.refresh(session.plot, state.buildings, false)
+		updateRebirthTag(player, state.rebirths)
+		Remotes.Purchased:FireClient(player, "rebirth", state.rebirths)
+		Remotes.Announce:FireAllClients("rebirth", { name = player.DisplayName, count = state.rebirths, self = player })
+		task.spawn(saveSession, player, session)
 	elseif kind == "upgrade" then
 		local upgrade = GameData.upgrades[index]
 		if not upgrade or not Economy.isUpgradeAvailable(state, index) or state.cookies < upgrade.cost then

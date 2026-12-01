@@ -71,6 +71,8 @@ local function serialize(state: Economy.State)
 		upgrades = upgrades,
 		found = found,
 		speedLevel = state.speedLevel,
+		rebirths = state.rebirths,
+		runBaked = state.runBaked,
 	}
 end
 
@@ -94,6 +96,9 @@ local function deserialize(data): Economy.State
 	for i, upgrade in GameData.upgrades do
 		state.upgrades[i] = bought[upgrade.id] == true
 	end
+	state.rebirths = math.max(0, math.floor(tonumber(data.rebirths) or 0))
+	-- 환생이 생기기 전 세이브는 지금까지 번 것 전부가 이번 판
+	state.runBaked = tonumber(data.runBaked) or state.totalBaked
 	state.speedLevel = math.clamp(math.floor(tonumber(data.speedLevel) or 0), 0, Economy.Speed.maxLevel)
 	for _, id in data.found or {} do
 		if SeaData.byId[id] or FarmData.byId[id] then

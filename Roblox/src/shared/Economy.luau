@@ -14,6 +14,8 @@ export type State = {
 	upgrades: { boolean }, -- GameData.upgrades 순서대로 샀는지
 	found: { [string]: boolean }, -- 바다 도감: 한 번이라도 가져온 재료 id
 	speedLevel: number, -- 달리기 신발 단계 (0부터)
+	rebirths: number, -- 환생 횟수
+	runBaked: number, -- 마지막 환생 뒤로 번 낙곱새 (환생 조건)
 }
 
 export type Production = {
@@ -32,6 +34,16 @@ function Economy.speedCost(level: number): number
 	return math.floor(200 * 2.5 ^ level)
 end
 
+-- 환생: 낙곱새·건물·업그레이드를 처음으로 돌리는 대신, 모든 수입이 영원히 +50%씩 쌓인다.
+-- 조건은 이번 판에 번 낙곱새. 첫 환생 100만, 그다음부터 10배씩.
+Economy.Rebirth = { bonus = 0.5, firstGoal = 1e6, goalGrowth = 10 }
+function Economy.rebirthGoal(rebirths: number): number
+	return Economy.Rebirth.firstGoal * Economy.Rebirth.goalGrowth ^ rebirths
+end
+function Economy.rebirthMultiplier(rebirths: number): number
+	return 1 + Economy.Rebirth.bonus * rebirths
+end
+
 function Economy.newState(): State
 	local buildings, upgrades = {}, {}
 	for i = 1, #GameData.buildings do
@@ -40,7 +52,7 @@ function Economy.newState(): State
 	for i = 1, #GameData.upgrades do
 		upgrades[i] = false
 	end
-	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0 }
+	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0, rebirths = 0, runBaked = 0 }
 end
 
 function Economy.production(state: State): Production
