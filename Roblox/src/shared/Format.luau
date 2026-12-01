@@ -24,6 +24,11 @@ function Format.isEnglish(): boolean
 			locale = result
 		end
 		english = string.sub(string.lower(locale), 1, 2) ~= "ko"
+		-- Studio 테스트 전용: 편집 화면에서 workspace:SetAttribute("DebugLanguage", "en" 또는 "ko")를 해 두고 실행
+		local forced = if game:GetService("RunService"):IsStudio() then workspace:GetAttribute("DebugLanguage") else nil
+		if forced == "en" or forced == "ko" then
+			english = forced == "en"
+		end
 	end
 	return english :: boolean
 end

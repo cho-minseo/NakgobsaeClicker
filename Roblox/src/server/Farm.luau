@@ -96,7 +96,10 @@ local function board(cframe: CFrame, text: string, width: number)
 		t.TextColor3 = COLORS.ink2
 		t.Font = Enum.Font.GothamBold
 		t.TextScaled = true
-		t.Text = text
+		-- "한국어|English": 한국어는 그대로 쓰고, 영어는 속성으로 붙여 둔다 (Localize.client가 영어 화면에서 바꿔 보여 준다)
+		local ko, en = string.match(text, "^(.-)|(.*)$")
+		t.Text = ko or text
+		t:SetAttribute("TextEn", en)
 		t.Parent = gui
 		Instance.new("UICorner", t).CornerRadius = UDim.new(0.2, 0)
 		local pad = Instance.new("UIPadding", t)
@@ -397,7 +400,7 @@ local function buildField()
 	part({ Name = "Scarecrow", Shape = Enum.PartType.Ball, Size = Vector3.new(1.6, 1.6, 1.6), CFrame = CFrame.new(scare + Vector3.new(0, 7.2, 0)), Color = COLORS.hay, Material = Enum.Material.Fabric }).Parent = root
 	part({ Name = "Scarecrow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 2.6, 2.6), CFrame = CFrame.new(scare + Vector3.new(0, 8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(200, 160, 80), Material = Enum.Material.Fabric }).Parent = root
 	part({ Name = "Scarecrow", Size = Vector3.new(2.2, 2.4, 1), CFrame = CFrame.new(scare + Vector3.new(0, 5.4, 0)), Color = Color3.fromRGB(70, 110, 170), Material = Enum.Material.Fabric }).Parent = root
-	signPost(FIELD_CENTER + Vector3.new(w / 2 + 3, 0.5, d / 2 - 6), "밭 · 익은 채소를 밟아요", 14, math.rad(90))
+	signPost(FIELD_CENTER + Vector3.new(w / 2 + 3, 0.5, d / 2 - 6), "밭 · 익은 채소를 밟아요|Field · step on ripe crops", 14, math.rad(90))
 end
 
 local function fieldTick()
@@ -573,6 +576,7 @@ local function spawnAnimal(position: Vector3?)
 	label.TextColor3 = if it.rarity == "common" then COLORS.cream else SeaData.Rarity[it.rarity].color
 	label.TextStrokeTransparency = 0.3
 	label.Text = (it.animal or "?") .. " · " .. SeaData.Rarity[it.rarity].name
+	label:SetAttribute("TextEn", (it.animalEn or "?") .. " · " .. SeaData.Rarity[it.rarity].nameEn)
 	label.Parent = tag
 
 	if it.rarity == "epic" or it.rarity == "legend" then
@@ -807,7 +811,7 @@ local function buildRanch()
 	fence(Vector3.new(hi.X, y, lo.Z), Vector3.new(hi.X, y, MEADOW_DOOR_Z[1]))
 	fence(Vector3.new(hi.X, y, MEADOW_DOOR_Z[2]), Vector3.new(hi.X, y, hi.Z))
 	-- 동쪽 틈으로 사람이 드나든다. 풀린 동물은 늘 울타리 안쪽 지점으로만 움직이고, 밀려 나가면 안으로 돌려보낸다.
-	signPost(Vector3.new(hi.X + 3, y, MEADOW_DOOR_Z[2] + 6), "목장 · 동물에 닿으면 따라와요", 16, math.rad(90))
+	signPost(Vector3.new(hi.X + 3, y, MEADOW_DOOR_Z[2] + 6), "목장 · 동물에 닿으면 따라와요|Ranch · touch an animal to lead it", 16, math.rad(90))
 
 	-- 건초 더미·물통
 	for k = 1, 5 do
@@ -833,7 +837,7 @@ local function buildRanch()
 		}).Parent = root
 	end
 	part({ Name = "BarnDoor", Size = Vector3.new(8, 9, 0.4), CFrame = CFrame.new(barnX, 5, barnZ - 6.1), Color = Color3.fromRGB(240, 230, 210), Material = Enum.Material.WoodPlanks }).Parent = root
-	board(CFrame.new(barnX, 11.5, barnZ - 6.3), "우리 · 여기로 데려와요", 16)
+	board(CFrame.new(barnX, 11.5, barnZ - 6.3), "우리 · 여기로 데려와요|Pen · bring animals here", 16)
 	-- 우리 바닥 위 은은한 표시
 	local glow = part({
 		Name = "PenGlow",
@@ -903,18 +907,18 @@ local function buildRegion()
 		part({ Name = "Trunk", Size = Vector3.new(1.2, h, 1.2), CFrame = CFrame.new(x, h / 2 + 0.5, z), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
 		part({ Name = "Leaves", Shape = Enum.PartType.Ball, Size = Vector3.new(6, 6, 6), CFrame = CFrame.new(x, h + 2.5, z), Color = Color3.fromRGB(80, 150, 70), Material = Enum.Material.Grass }).Parent = root
 	end
-	signPost(Vector3.new(-1040, 0.5, -12), "시골 장터 · 밭과 목장", 16, math.rad(90))
+	signPost(Vector3.new(-1040, 0.5, -12), "시골 장터 · 밭과 목장|Countryside · field & ranch", 16, math.rad(90))
 
 	buildField()
 	buildRanch()
 
-	buildGate(PLAZA_GATE, "시골 장터 · 밭과 목장", function(player)
+	buildGate(PLAZA_GATE, "시골 장터 · 밭과 목장|Countryside · field & ranch", function(player)
 		local character = player.Character
 		if character then
 			character:PivotTo(FARM_ARRIVAL)
 		end
 	end)
-	buildGate(CFrame.new(-1006, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), "광장으로 돌아가기", function(player)
+	buildGate(CFrame.new(-1006, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), "광장으로 돌아가기|Back to plaza", function(player)
 		releaseAll(player, true)
 		local character = player.Character
 		if character then

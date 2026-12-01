@@ -1035,7 +1035,7 @@ end)
 -- 뜰채를 휘두르면 휙 소리
 local whoosh = make("Sound", { Name = "Sfx_whoosh", SoundId = "rbxassetid://15675024286", Volume = 0.6, Parent = SoundService })
 local function watchTool(tool: Instance)
-	if tool:IsA("Tool") and tool.Name == "뜰채" and not tool:GetAttribute("Hooked") then
+	if tool:IsA("Tool") and tool:GetAttribute("Tier") ~= nil and not tool:GetAttribute("Hooked") then
 		tool:SetAttribute("Hooked", true)
 		tool.Activated:Connect(function()
 			local s = whoosh:Clone()

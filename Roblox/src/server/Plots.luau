@@ -249,6 +249,7 @@ local function buildPlot(index: number): Plot
 		text_.Font = Enum.Font.GothamBold
 		text_.TextScaled = true
 		text_.Text = "빈 부지"
+		text_:SetAttribute("TextEn", "Empty plot")
 		text_.Parent = gui
 		Instance.new("UICorner", text_).CornerRadius = UDim.new(0.2, 0)
 		local pad = Instance.new("UIPadding", text_)
@@ -407,8 +408,8 @@ local function buildBuilding(plot: Plot, i: number, stage: number, animate: bool
 	local count = plot.owner and plot.owner:GetAttribute("Count_" .. info.id) or 0
 	local tag = label(main, "", UDim2.fromScale(9, 1.6), Vector3.new(0, height / 2 + 3, 0), 90)
 	tag.Name = "NameTag"
+	tag:SetAttribute("TextEn", string.format("%s ×%d", info.nameEn, count))
 	tag.Text = string.format("%s ×%d", info.name, count)
-	tag:SetAttribute("NameEn", info.nameEn)
 
 	if animate then
 		-- 뿅 하고 솟아오르기
@@ -441,6 +442,7 @@ function Plots.claim(player: Player): Plot?
 		if plot.owner == nil then
 			plot.owner = player
 			for _, s in plot.signs do
+				s:SetAttribute("TextEn", player.DisplayName .. "'s Stew House")
 				s.Text = ownerTitle(player)
 			end
 			plot.model:SetAttribute("OwnerUserId", player.UserId)
@@ -456,6 +458,7 @@ function Plots.release(player: Player)
 		if plot.owner == player then
 			plot.owner = nil
 			for _, s in plot.signs do
+				s:SetAttribute("TextEn", "Empty plot")
 				s.Text = "빈 부지"
 			end
 			plot.model:SetAttribute("OwnerUserId", nil)
@@ -500,6 +503,7 @@ function Plots.refresh(plot: Plot, buildings: { number }, animate: boolean)
 		else
 			local tag = plot.slots[i]:FindFirstChild("NameTag", true) :: TextLabel?
 			if tag then
+				tag:SetAttribute("TextEn", string.format("%s ×%d", GameData.buildings[i].nameEn, count))
 				tag.Text = string.format("%s ×%d", GameData.buildings[i].name, count)
 			end
 		end

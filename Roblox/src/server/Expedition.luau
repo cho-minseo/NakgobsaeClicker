@@ -109,7 +109,10 @@ local function board(cframe: CFrame, text: string, width: number)
 		t.TextColor3 = COLORS.ink2
 		t.Font = Enum.Font.GothamBold
 		t.TextScaled = true
-		t.Text = text
+		-- "한국어|English": 한국어는 그대로 쓰고, 영어는 속성으로 붙여 둔다 (Localize.client가 영어 화면에서 바꿔 보여 준다)
+		local ko, en = string.match(text, "^(.-)|(.*)$")
+		t.Text = ko or text
+		t:SetAttribute("TextEn", en)
 		t.Parent = gui
 		Instance.new("UICorner", t).CornerRadius = UDim.new(0.2, 0)
 		local pad = Instance.new("UIPadding", t)
@@ -242,6 +245,8 @@ local function placePickup(it: SeaData.Item, zone: number, position: Vector3, on
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "줍기"
 	prompt.ObjectText = it.name .. " · " .. SeaData.Rarity[it.rarity].name
+	prompt:SetAttribute("ActionTextEn", "Pick up")
+	prompt:SetAttribute("ObjectTextEn", it.nameEn .. " · " .. SeaData.Rarity[it.rarity].nameEn)
 	prompt.HoldDuration = 0.25
 	prompt.MaxActivationDistance = 9
 	prompt.RequiresLineOfSight = false
@@ -468,6 +473,8 @@ local function makeNet(tierIndex: number): Tool
 	local tool = Instance.new("Tool")
 	tool.Name = "뜰채"
 	tool.ToolTip = "바다 길에서 앞사람을 밀쳐요 (" .. tierIndex .. "단계)"
+	tool:SetAttribute("NameEn", "Net")
+	tool:SetAttribute("ToolTipEn", "Push people ahead on the sea road (level " .. tierIndex .. ")")
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
 	tool:SetAttribute("Tier", tierIndex)
@@ -641,7 +648,7 @@ local function buildSwim()
 	for _, z in { -1, 1 } do
 		part({ Name = "ArchPost", Size = Vector3.new(1, 15, 1), CFrame = CFrame.new(SWIM_X0 - 2, 7.5, z * 16), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
 	end
-	board(CFrame.new(SWIM_X0 - 2, 14.5, 0) * CFrame.Angles(0, math.rad(90), 0), "헤엄 구간 · 해파리 조심", 32)
+	board(CFrame.new(SWIM_X0 - 2, 14.5, 0) * CFrame.Angles(0, math.rad(90), 0), "헤엄 구간 · 해파리 조심|Swim zone · watch out for jellyfish", 32)
 
 	-- 해파리
 	local layout = Random.new(20261201)
@@ -693,7 +700,7 @@ local function buildSea()
 	-- 항구 이름은 길 왼쪽 벽 가까이에 세운다 (길 한가운데 서면 지나갈 때 가린다)
 	for _, z in { -1, 1 } do
 		part({ Name = "SignPost", Size = Vector3.new(0.6, 8, 0.6), CFrame = CFrame.new(SEA_X + 40, 4.5, z * 26), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
-		board(CFrame.new(SEA_X + 40, 9.5, z * 26) * CFrame.Angles(0, math.rad(90), 0), "항구 · 안전 구역", 12)
+		board(CFrame.new(SEA_X + 40, 9.5, z * 26) * CFrame.Angles(0, math.rad(90), 0), "항구 · 안전 구역|Harbor · safe zone", 12)
 	end
 
 	-- 구역
@@ -706,7 +713,7 @@ local function buildSea()
 		for _, z in { -1, 1 } do
 			part({ Name = "ArchPost", Size = Vector3.new(1, 15, 1), CFrame = CFrame.new(x0, 7.5, z * 16), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
 		end
-		board(CFrame.new(x0, 14.5, 0) * CFrame.Angles(0, math.rad(90), 0), zone.name, 32)
+		board(CFrame.new(x0, 14.5, 0) * CFrame.Angles(0, math.rad(90), 0), zone.name .. "|" .. zone.nameEn, 32)
 		-- 바위·해초 장식
 		for _ = 1, 10 do
 			local px, pz = x0 + layout:NextNumber(6, ZONE_LENGTH - 6), layout:NextNumber(-WIDTH / 2 + 4, WIDTH / 2 - 4)
@@ -771,13 +778,13 @@ local function buildSea()
 	part({ Name = "BackWall", Size = Vector3.new(4, 16, WIDTH + 8), CFrame = CFrame.new(SEA_X - 2, 7.5, 0), Color = Color3.fromRGB(120, 110, 100), Material = Enum.Material.Rock }).Parent = root
 
 	-- 문: 광장 ↔ 항구
-	buildGate(PLAZA_GATE, "바다 길 · 식재료 원정", function(player)
+	buildGate(PLAZA_GATE, "바다 길 · 식재료 원정|Sea Road · ingredient run", function(player)
 		local character = player.Character
 		if character then
 			character:PivotTo(HARBOR_ARRIVAL)
 		end
 	end)
-	buildGate(CFrame.new(SEA_X + 6, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), "광장으로 돌아가기", function(player)
+	buildGate(CFrame.new(SEA_X + 6, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0), "광장으로 돌아가기|Back to plaza", function(player)
 		local character = player.Character
 		if character then
 			character:PivotTo(PLAZA_ARRIVAL)
@@ -793,10 +800,11 @@ local beamPart: BasePart? = nil
 local statusBoards: { BasePart } = {}
 local debugOffset = 0 -- Studio 테스트: 시계를 앞당긴다
 
-local function setBoardText(plank: BasePart, text: string)
+local function setBoardText(plank: BasePart, text: string, textEn: string)
 	for _, gui in plank:GetChildren() do
 		local label = gui:FindFirstChildOfClass("TextLabel")
 		if label then
+			label:SetAttribute("TextEn", textEn)
 			label.Text = text
 		end
 	end
@@ -882,20 +890,24 @@ local function treasureTick()
 	workspace:SetAttribute("TreasureHolder", if treasure.holder then treasure.holder.DisplayName else nil)
 
 	-- 항구 간판
-	local name = showItem.name
-	local line
+	local name, nameEn = showItem.name, showItem.nameEn
+	local line, lineEn
 	if treasure.state == "ground" then
 		line = "오늘의 보물 " .. name .. " · 깊은 바다 끝 제단에 나타났어요!"
+		lineEn = "Daily treasure " .. nameEn .. " · appeared at the deep sea altar!"
 	elseif treasure.state == "carried" and treasure.holder then
 		line = treasure.holder.DisplayName .. "님이 " .. name .. " 들고 달리는 중!"
+		lineEn = treasure.holder.DisplayName .. " is running with the " .. nameEn .. "!"
 	elseif treasure.state == "claimed" then
 		line = "오늘의 보물 주인: " .. tostring(workspace:GetAttribute("TreasureWinner"))
+		lineEn = "Today's treasure went to " .. tostring(workspace:GetAttribute("TreasureWinner"))
 	else
 		local wait = math.max(0, start - now)
 		line = string.format("오늘의 보물 %s · 저녁 8시 (%d:%02d:%02d 뒤)", name, wait // 3600, wait % 3600 // 60, wait % 60)
+		lineEn = string.format("Daily treasure %s · 8 PM KST (in %d:%02d:%02d)", nameEn, wait // 3600, wait % 3600 // 60, wait % 60)
 	end
 	for _, plank in statusBoards do
-		setBoardText(plank, line)
+		setBoardText(plank, line, lineEn)
 	end
 end
 
@@ -907,7 +919,7 @@ startTreasure = function()
 	for _, z in { -19, -7 } do
 		part({ Name = "SignPost", Size = Vector3.new(0.6, 9, 0.6), CFrame = CFrame.new(TREASURE_ALTAR.X + 4, 4.5, z), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
 	end
-	board(CFrame.new(TREASURE_ALTAR.X + 4, 10, -13) * CFrame.Angles(0, math.rad(90), 0), "보물 제단 · 매일 저녁 8시", 13)
+	board(CFrame.new(TREASURE_ALTAR.X + 4, 10, -13) * CFrame.Angles(0, math.rad(90), 0), "보물 제단 · 매일 저녁 8시|Treasure altar · daily 8 PM (KST)", 13)
 	-- 상태 간판: 항구 도착 자리 앞, 바다 쪽 길 위에 높이
 	for _, z in { -1, 1 } do
 		part({ Name = "SignPost", Size = Vector3.new(0.6, 17, 0.6), CFrame = CFrame.new(SEA_X + 50, 8.5, z * 16), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root

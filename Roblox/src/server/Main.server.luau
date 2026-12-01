@@ -104,7 +104,10 @@ local function sync(player: Player, session: Session)
 	Remotes.State:FireClient(player, snapshot(session))
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
-		(stats:FindFirstChild("낙곱새") :: StringValue).Value = Format.number(session.state.cookies)
+		local cookieStat = stats:FindFirstChild("낙곱새") :: StringValue
+		-- 순위표 숫자는 서버가 한국어 단위(만·억)로 적는다. 영어 화면은 Amount를 보고 다시 적는다.
+		cookieStat:SetAttribute("Amount", session.state.cookies)
+		cookieStat.Value = Format.number(session.state.cookies)
 		local rebirthStat = stats:FindFirstChild("환생") :: IntValue?
 		if rebirthStat then
 			rebirthStat.Value = session.state.rebirths
@@ -147,7 +150,9 @@ local function updateRebirthTag(player: Player, rebirths: number)
 		billboard.Parent = head
 		tag = billboard
 	end
-	((tag :: BillboardGui):FindFirstChild("Label") :: TextLabel).Text = "환생 " .. rebirths
+	local label = (tag :: BillboardGui):FindFirstChild("Label") :: TextLabel
+	label:SetAttribute("TextEn", "Rebirth " .. rebirths)
+	label.Text = "환생 " .. rebirths
 end
 
 local function earn(session: Session, amount: number)
