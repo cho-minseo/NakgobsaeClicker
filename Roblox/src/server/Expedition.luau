@@ -30,6 +30,17 @@ local CARRY_SPEED = 14
 local NORMAL_SPEED = 16
 local HOME_RADIUS = 58 -- 부지 가운데에서 이만큼 안이면 "집에 도착"
 
+-- 헤엄 구간: 앞바다와 깊은 바다 사이 물길. 깊은 바다(와 보물 제단)로 가려면 헤엄쳐 건너야 한다.
+--  · 물에서는 느리고(SWIM_SPEED_RATE), 뜰채를 못 쓰고 맞지도 않는다.
+--  · 물 위를 오가는 해파리에 쏘이면 잠깐 못 움직인다 (재료를 들었든 안 들었든).
+local SWIM_AFTER = 2 -- 이 구역 다음에 물길
+local SWIM_LENGTH = 48 -- 지형 칸(4) 배수
+local SWIM_DEPTH = 12
+local SWIM_SPEED_RATE = 0.6
+local JELLY_COUNT = 5
+local JELLY_RADIUS = 3.6
+local JELLY_STUN = 2
+
 local PLAZA_GATE = CFrame.new(31, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0) -- 광장 동쪽 가장자리
 local HARBOR_ARRIVAL = CFrame.new(SEA_X + 22, 4, 0) * CFrame.Angles(0, math.rad(-90), 0) -- 바다 쪽(+X)을 보고 선다
 local PLAZA_ARRIVAL = CFrame.new(24, 4, 0) * CFrame.Angles(0, math.rad(90), 0) -- 광장 쪽(-X)을 보고 선다
@@ -52,7 +63,7 @@ local stunnedUntil: { [Player]: number } = {}
 local lastSwing: { [Player]: number } = {}
 
 -- 오늘의 보물 (아래 "오늘의 보물" 부분 참고)
-local TREASURE_ALTAR = Vector3.new(FIGHT_START_X + ZONE_LENGTH * 3 - 16, 2.6, 0) -- 깊은 바다 끝 제단 위
+local TREASURE_ALTAR = Vector3.new(FIGHT_START_X + ZONE_LENGTH * 3 + SWIM_LENGTH - 16, 2.6, 0) -- 깊은 바다 끝 제단 위
 local treasure = {
 	state = "waiting", -- waiting(기다리는 중) · ground(바닥에 있음) · carried(누가 들고 있음) · claimed(오늘 주인이 정해짐)
 	item = nil :: SeaData.Item?,
@@ -111,8 +122,16 @@ local function board(cframe: CFrame, text: string, width: number)
 end
 
 local function zoneStartX(z: number): number
-	return FIGHT_START_X + (z - 1) * ZONE_LENGTH
+	return FIGHT_START_X + (z - 1) * ZONE_LENGTH + (if z > SWIM_AFTER then SWIM_LENGTH else 0)
 end
+
+local SWIM_X0 = FIGHT_START_X + SWIM_AFTER * ZONE_LENGTH
+local SWIM_X1 = SWIM_X0 + SWIM_LENGTH
+local function inWater(position: Vector3): boolean
+	return position.X > SWIM_X0 and position.X < SWIM_X1 and math.abs(position.Z) < WIDTH / 2 and position.Y < 2.5
+end
+local swimming: { [Player]: boolean } = {}
+local jellyImmuneUntil: { [Player]: number } = {}
 
 local function inFightZone(position: Vector3): boolean
 	return position.X > FIGHT_START_X and position.X < zoneStartX(#SeaData.zones + 1) and math.abs(position.Z) < WIDTH / 2 + 4
@@ -271,7 +290,11 @@ local function setSpeed(player: Player)
 	else
 		-- 달리기 신발 단계에 따른 속도. 재료를 들고 있으면 조금 느려진다.
 		local speed = api.walkSpeedOf(player)
-		humanoid.WalkSpeed = if carrying[player] then math.max(speed - (NORMAL_SPEED - CARRY_SPEED), 12) else speed
+		speed = if carrying[player] then math.max(speed - (NORMAL_SPEED - CARRY_SPEED), 12) else speed
+		if swimming[player] then
+			speed = math.floor(speed * SWIM_SPEED_RATE)
+		end
+		humanoid.WalkSpeed = speed
 		humanoid.JumpPower = 50
 	end
 end
@@ -413,7 +436,7 @@ local function swing(player: Player, tool: Tool)
 	end)
 
 	local myRoot = rootOf(player)
-	if not myRoot or not inFightZone(myRoot.Position) or (stunnedUntil[player] or 0) > now then
+	if not myRoot or not inFightZone(myRoot.Position) or inWater(myRoot.Position) or (stunnedUntil[player] or 0) > now then
 		return
 	end
 	local tier = SeaData.NetTiers[netTierOf(player)]
@@ -423,7 +446,7 @@ local function swing(player: Player, tool: Tool)
 			continue
 		end
 		local otherRoot = rootOf(other)
-		if not otherRoot or not inFightZone(otherRoot.Position) then
+		if not otherRoot or not inFightZone(otherRoot.Position) or inWater(otherRoot.Position) then
 			continue
 		end
 		local offset = (otherRoot.Position - myRoot.Position) * Vector3.new(1, 0, 1)
@@ -525,6 +548,145 @@ local function buildGate(cframe: CFrame, text: string, onTouch: (Player) -> ())
 	end)
 end
 
+-- ---------------------------------------------------------------- 헤엄 구간
+-- 해파리는 물 위를 좌우(z)로 오간다. 위치는 시간으로 정해지는 식이라, 서버는 같은 식으로 맞았는지 재고
+-- 움직임은 각 화면(Ambient의 Jelly)이 그린다 (네트워크로 위치를 보내지 않아 부드럽다).
+local jellies: { { x: number, amp: number, speed: number, phase: number } } = {}
+
+local function jellyZ(j, t: number): number
+	return math.sin(t * j.speed + j.phase) * j.amp
+end
+
+local function stun(player: Player, seconds: number, kind: string)
+	stunnedUntil[player] = os.clock() + seconds
+	player:SetAttribute("Stunned", kind)
+	setSpeed(player)
+	Remotes.Announce:FireClient(player, "stunned", seconds)
+	task.delay(seconds, function()
+		if player.Parent then
+			player:SetAttribute("Stunned", nil)
+			setSpeed(player)
+		end
+	end)
+end
+
+local function jellyModel(): Model
+	local m = Instance.new("Model")
+	m.Name = "Jellyfish"
+	local bell = part({
+		Name = "Bell",
+		Shape = Enum.PartType.Ball,
+		Size = Vector3.new(4, 3, 4),
+		Color = Color3.fromRGB(255, 140, 200),
+		Material = Enum.Material.Glass,
+		Transparency = 0.35,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+	})
+	bell.Parent = m
+	local light = Instance.new("PointLight")
+	light.Color = Color3.fromRGB(255, 120, 200)
+	light.Range = 10
+	light.Brightness = 1.2
+	light.Parent = bell
+	for k = 0, 5 do
+		local a = k / 6 * math.pi * 2
+		part({
+			Name = "Tentacle",
+			Size = Vector3.new(0.25, 3, 0.25),
+			CFrame = CFrame.new(math.cos(a) * 1.1, -2, math.sin(a) * 1.1),
+			Color = Color3.fromRGB(255, 180, 220),
+			Material = Enum.Material.Neon,
+			Transparency = 0.4,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+		}).Parent = m
+	end
+	m.PrimaryPart = bell
+	return m
+end
+
+local function buildSwim()
+	local cx = (SWIM_X0 + SWIM_X1) / 2
+	-- 물 (지형 물이라 로블록스 기본 헤엄이 된다). 물 높이 0 = 바닥 윗면(0.5)보다 살짝 낮아 쉽게 올라선다.
+	local terrain = workspace.Terrain
+	terrain.WaterColor = Color3.fromRGB(30, 120, 170)
+	terrain.WaterTransparency = 0.55
+	terrain.WaterWaveSize = 0.12
+	terrain.WaterWaveSpeed = 8
+	terrain:FillBlock(CFrame.new(cx, -SWIM_DEPTH / 2, 0), Vector3.new(SWIM_LENGTH, SWIM_DEPTH, WIDTH), Enum.Material.Water)
+	-- 물웅덩이 바닥과 벽 (물 밖으로 새어 나가지 않게)
+	local rock = Color3.fromRGB(70, 80, 90)
+	part({ Name = "SwimBottom", Size = Vector3.new(SWIM_LENGTH + 4, 2, WIDTH + 4), CFrame = CFrame.new(cx, -SWIM_DEPTH - 1, 0), Color = rock, Material = Enum.Material.Rock }).Parent = root
+	for _, z in { -1, 1 } do
+		part({ Name = "SwimWall", Size = Vector3.new(SWIM_LENGTH + 4, SWIM_DEPTH, 2), CFrame = CFrame.new(cx, -SWIM_DEPTH / 2 - 0.5, z * (WIDTH / 2 + 1)), Color = rock, Material = Enum.Material.Rock }).Parent = root
+	end
+	for _, x in { SWIM_X0 - 1, SWIM_X1 + 1 } do
+		part({ Name = "SwimWall", Size = Vector3.new(2, SWIM_DEPTH, WIDTH + 4), CFrame = CFrame.new(x, -SWIM_DEPTH / 2 - 0.5, 0), Color = rock, Material = Enum.Material.Rock }).Parent = root
+	end
+	-- 양쪽 물가에 물속 비탈: 헤엄치다 바닥에 발이 닿으면 걸어서 올라선다 (점프를 몰라도 나올 수 있게)
+	for _, side in { { x = SWIM_X0 + 5, turn = -90 }, { x = SWIM_X1 - 5, turn = 90 } } do
+		local ramp = Instance.new("WedgePart")
+		ramp.Name = "SwimRamp"
+		ramp.Anchored = true
+		ramp.Size = Vector3.new(WIDTH, 4, 10)
+		ramp.CFrame = CFrame.new(side.x, -1.5, 0) * CFrame.Angles(0, math.rad(side.turn), 0)
+		ramp.Color = Color3.fromRGB(196, 180, 140)
+		ramp.Material = Enum.Material.Sand
+		ramp.Parent = root
+	end
+	-- 물길 위 아치 간판
+	for _, z in { -1, 1 } do
+		part({ Name = "ArchPost", Size = Vector3.new(1, 15, 1), CFrame = CFrame.new(SWIM_X0 - 2, 7.5, z * 16), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
+	end
+	board(CFrame.new(SWIM_X0 - 2, 14.5, 0) * CFrame.Angles(0, math.rad(90), 0), "헤엄 구간 · 해파리 조심", 32)
+
+	-- 해파리
+	local layout = Random.new(20261201)
+	for k = 1, JELLY_COUNT do
+		local j = {
+			x = SWIM_X0 + 6 + (k - 0.5) * (SWIM_LENGTH - 12) / JELLY_COUNT,
+			amp = layout:NextNumber(18, 30),
+			speed = layout:NextNumber(0.35, 0.7),
+			phase = layout:NextNumber(0, math.pi * 2),
+		}
+		table.insert(jellies, j)
+		local m = jellyModel()
+		m:PivotTo(CFrame.new(j.x, 1.2, 0))
+		m:SetAttribute("Amp", j.amp)
+		m:SetAttribute("Speed", j.speed)
+		m:SetAttribute("Phase", j.phase)
+		m.Parent = root
+		CollectionService:AddTag(m, "Jelly")
+	end
+end
+
+-- 0.2초마다: 누가 물에 있는지, 해파리에 닿았는지
+local function checkSwimmers()
+	local t = workspace:GetServerTimeNow()
+	for _, player in Players:GetPlayers() do
+		local rootPart = rootOf(player)
+		local wet = rootPart ~= nil and inWater(rootPart.Position)
+		if wet ~= (swimming[player] == true) then
+			swimming[player] = wet or nil
+			player:SetAttribute("Swimming", wet or nil)
+			setSpeed(player)
+		end
+		if wet and rootPart and (stunnedUntil[player] or 0) <= os.clock() and (jellyImmuneUntil[player] or 0) <= os.clock() then
+			for _, j in jellies do
+				local d = Vector2.new(rootPart.Position.X - j.x, rootPart.Position.Z - jellyZ(j, t)).Magnitude
+				if d < JELLY_RADIUS then
+					jellyImmuneUntil[player] = os.clock() + JELLY_STUN + 1.5 -- 풀리자마자 또 쏘이지 않게
+					stun(player, JELLY_STUN, "jelly")
+					break
+				end
+			end
+		end
+	end
+end
+
 local function buildSea()
 	-- 항구 (안전 구역)
 	part({ Name = "Harbor", Size = Vector3.new(HARBOR_LENGTH, 1, WIDTH), CFrame = CFrame.new(SEA_X + HARBOR_LENGTH / 2, 0, 0), Color = COLORS.wood, Material = Enum.Material.WoodPlanks }).Parent = root
@@ -600,7 +762,8 @@ local function buildSea()
 		end
 	end
 	-- 양옆 절벽과 끝 벽
-	local total = HARBOR_LENGTH + ZONE_LENGTH * #SeaData.zones
+	buildSwim()
+	local total = HARBOR_LENGTH + ZONE_LENGTH * #SeaData.zones + SWIM_LENGTH
 	for _, side in { -1, 1 } do
 		part({ Name = "Cliff", Size = Vector3.new(total, 16, 4), CFrame = CFrame.new(SEA_X + total / 2, 7.5, side * (WIDTH / 2 + 2)), Color = Color3.fromRGB(120, 110, 100), Material = Enum.Material.Rock }).Parent = root
 	end
@@ -832,6 +995,8 @@ function Expedition.init(deps)
 		carrying[player] = nil
 		stunnedUntil[player] = nil
 		lastSwing[player] = nil
+		swimming[player] = nil
+		jellyImmuneUntil[player] = nil
 	end)
 
 	-- 재료를 든 사람이 자기 부지에 들어오면 도착
@@ -842,6 +1007,7 @@ function Expedition.init(deps)
 			return
 		end
 		timer = 0
+		checkSwimmers()
 		for player in carrying do
 			local rootPart = rootOf(player)
 			local plot = api.plotOf(player)

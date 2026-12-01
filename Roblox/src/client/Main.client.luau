@@ -1073,15 +1073,27 @@ local function itemLabel(id: string): string
 	local rarity = SeaData.Rarity[entry.item.rarity]
 	return T(entry.item.name, entry.item.nameEn) .. " · " .. T(rarity.name, rarity.nameEn)
 end
--- 바다 길(싸움 구역) 범위. 서버 Expedition과 같은 값: 항구 끝(1060)부터 깊은 바다 끝(1450)까지
-local SEA_FIGHT_START, SEA_FIGHT_END = 1060, 1450
+-- 바다 길(싸움 구역) 범위. 서버 Expedition과 같은 값: 항구 끝(1060)부터 깊은 바다 끝(1498, 물길 48칸 포함)까지
+local SEA_FIGHT_START, SEA_FIGHT_END = 1060, 1498
 local function updateCarryBanner()
 	local id = player:GetAttribute("Carrying")
-	if player:GetAttribute("Stunned") then
+	local stunned = player:GetAttribute("Stunned")
+	if stunned == "jelly" then
+		carryBanner.Visible = true
+		carryBanner.BackgroundColor3 = Color3.fromRGB(200, 70, 150)
+		carryBanner.TextColor3 = C.cream
+		carryBanner.Text = T("해파리에 쏘였어요! 잠깐 못 움직여요", "Jellyfish sting! Can't move for a moment")
+	elseif stunned then
 		carryBanner.Visible = true
 		carryBanner.BackgroundColor3 = Color3.fromRGB(40, 34, 48)
 		carryBanner.TextColor3 = C.cream
 		carryBanner.Text = T("먹물에 미끄러졌어요! 잠깐 못 움직여요", "Slipped on ink! Can't move for a moment")
+	elseif id and player:GetAttribute("Swimming") then
+		-- 물에서는 뜰채가 안 닿는다. 대신 해파리 조심.
+		carryBanner.Visible = true
+		carryBanner.BackgroundColor3 = Color3.fromRGB(40, 130, 180)
+		carryBanner.TextColor3 = C.cream
+		carryBanner.Text = T("헤엄 중 · 해파리 조심!  ", "Swimming · mind the jellyfish!  ") .. itemLabel(id)
 	elseif id then
 		-- 바다 길(싸움 구역)에서만 빨갛게 경고하고, 항구·광장·부지(안전 구역)에서는 차분한 크림색으로
 		local character = player.Character
@@ -1113,6 +1125,7 @@ task.spawn(function()
 end)
 player:GetAttributeChangedSignal("Carrying"):Connect(updateCarryBanner)
 player:GetAttributeChangedSignal("Stunned"):Connect(updateCarryBanner)
+player:GetAttributeChangedSignal("Swimming"):Connect(updateCarryBanner)
 
 Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	if kind == "delivered" then
