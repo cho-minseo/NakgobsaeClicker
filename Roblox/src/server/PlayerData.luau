@@ -8,6 +8,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameData = require(Shared.GameData)
 local Economy = require(Shared.Economy)
 local SeaData = require(Shared.SeaData)
+local FarmData = require(Shared.FarmData)
 
 local PlayerData = {}
 
@@ -95,7 +96,7 @@ local function deserialize(data): Economy.State
 	end
 	state.speedLevel = math.clamp(math.floor(tonumber(data.speedLevel) or 0), 0, Economy.Speed.maxLevel)
 	for _, id in data.found or {} do
-		if SeaData.byId[id] then
+		if SeaData.byId[id] or FarmData.byId[id] then
 			state.found[id] = true
 		end
 	end

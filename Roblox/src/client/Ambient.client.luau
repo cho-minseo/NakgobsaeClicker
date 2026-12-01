@@ -3,6 +3,7 @@
 --  · Worker: 알바생이 팔을 앞뒤로 움직이며 일한다 (어깨·팔꿈치 관절을 살짝 돌림)
 --  · ChaseBulbs: 가게 줄 전구가 차례로 반짝
 --  · GoldenSpin: 황금 낙곱새가 둥실둥실 떠서 빙글빙글
+--  · Ripe: 밭에서 익은 채소가 통통 튄다 (수확하라는 신호)
 --  · Jelly: 헤엄 구간 해파리가 물 위를 좌우로 오가며 출렁 (서버가 맞았는지 재는 식과 같다: z = sin(t·Speed + Phase)·Amp)
 local CollectionService = game:GetService("CollectionService")
 local RunService = game:GetService("RunService")
@@ -15,6 +16,7 @@ local workers: { [Model]: { joints: { [Motor6D]: CFrame }, phase: number } } = {
 local bulbFolders: { [Instance]: boolean } = {}
 local goldens: { [Model]: { base: CFrame, born: number } } = {}
 local jellies: { [Model]: { base: CFrame, amp: number, speed: number, phase: number } } = {}
+local ripes: { [Model]: { base: CFrame, phase: number } } = {}
 
 -- 서버에서 막 생긴 모델은 부품이 몇 프레임에 걸쳐 내려온다. 준비될 때까지 잠깐 기다렸다 붙인다.
 local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
@@ -118,9 +120,30 @@ end, function(m)
 	jellies[m :: Model] = nil
 end)
 
+watch("Ripe", function(m)
+	whenReady(m, function()
+		return (m :: Model).PrimaryPart ~= nil
+	end, function()
+		if m:IsA("Model") and m:HasTag("Ripe") then
+			ripes[m] = { base = m:GetPivot(), phase = math.random() * 6 }
+		end
+	end)
+end, function(m)
+	ripes[m :: Model] = nil
+end)
+
 local bulbTimer = 0
 RunService.RenderStepped:Connect(function(dt)
 	local t = os.clock()
+
+	for model, info in ripes do
+		if not model.Parent or not model:HasTag("Ripe") then
+			ripes[model] = nil
+			continue
+		end
+		local hop = math.abs(math.sin(t * 5 + info.phase)) * 0.5
+		model:PivotTo(info.base + Vector3.new(0, hop, 0))
+	end
 
 	local serverT = workspace:GetServerTimeNow()
 	for model, info in jellies do

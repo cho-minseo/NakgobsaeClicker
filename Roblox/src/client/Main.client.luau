@@ -1012,6 +1012,7 @@ end)
 
 -- ---------------------------------------------------------------- 식재료 원정 · 바다 도감
 local SeaData = require(Shared.SeaData)
+local FarmData = require(Shared.FarmData)
 local found: { [string]: boolean } = {}
 
 -- 뜰채에 맞으면 날아간다. 캐릭터는 내 화면이 움직이는 것이라 서버가 아니라 여기서 속도를 준다.
@@ -1110,6 +1111,15 @@ local function updateCarryBanner()
 			carryBanner.TextColor3 = C.ink
 			carryBanner.Text = T("안전 구역 · 내 부지로 가져가요  ", "Safe zone · bring it home  ") .. itemLabel(id)
 		end
+	elseif player:GetAttribute("Leading") then
+		-- 목장 동물을 데리고 다닐 때
+		local n = tonumber(player:GetAttribute("Leading")) or 0
+		carryBanner.Visible = true
+		carryBanner.BackgroundColor3 = C.cream
+		carryBanner.TextColor3 = C.ink
+		local max = FarmData.maxFollowers(found)
+		carryBanner.Text = T("동물 " .. n .. "/" .. max .. " · 헛간 앞 우리로 데려가요", "Animals " .. n .. "/" .. max .. " · lead them into the pen")
+			.. (if n < max then T("  (더 잡을 수 있어요)", "  (catch more!)") else "")
 	else
 		carryBanner.Visible = false
 	end
@@ -1126,6 +1136,7 @@ end)
 player:GetAttributeChangedSignal("Carrying"):Connect(updateCarryBanner)
 player:GetAttributeChangedSignal("Stunned"):Connect(updateCarryBanner)
 player:GetAttributeChangedSignal("Swimming"):Connect(updateCarryBanner)
+player:GetAttributeChangedSignal("Leading"):Connect(updateCarryBanner)
 
 Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	if kind == "delivered" then
@@ -1151,7 +1162,7 @@ end)
 -- ---------- 바다 도감 화면
 local indexFace = card({ Name = "IndexToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -144, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
 local indexHolder = indexFace.Parent :: Frame
-local indexButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("바다 도감", "Sea Index"), Parent = indexFace })
+local indexButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("도감", "Index"), Parent = indexFace })
 
 local panelHolder = make("Frame", {
 	Name = "SeaIndex",
@@ -1166,7 +1177,7 @@ local panelHolder = make("Frame", {
 local panelScale = make("UIScale", { Parent = panelHolder })
 local panel = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), BackgroundColor3 = C.cream, ZIndex = 20, Parent = panelHolder }, { corner(18) })
 make("UIPadding", { PaddingTop = UDim.new(0, 16), PaddingBottom = UDim.new(0, 16), PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18), Parent = panel })
-local panelTitle = text({ Parent = panel, Size = UDim2.new(1, -50, 0, 34), Font = TITLE_FONT, TextSize = 28, Text = "" })
+local panelTitle = text({ Parent = panel, Size = UDim2.new(1, -270, 0, 34), Font = TITLE_FONT, TextSize = 28, Text = "" })
 panelTitle.ZIndex = 21
 local panelSub = text({ Parent = panel, Size = UDim2.new(1, -50, 0, 22), Position = UDim2.fromOffset(0, 36), TextSize = 15, Color = C.inkSoft, Text = "" })
 panelSub.ZIndex = 21
@@ -1205,7 +1216,100 @@ for k, it in SeaData.treasures do
 	treasureSlots[it.id] = { name = nameLabel, face = slot }
 end
 
-local function refreshIndex()
+-- 도감 탭: 바다 / 농장·목장
+local indexTab = "sea"
+local seaParts: { GuiObject } = { columns, treasureTitle, treasureRow }
+local tabButtons: { [string]: TextButton } = {}
+for k, info in { { "sea", T("바다", "Sea") }, { "farm", T("농장·목장", "Farm") } } do
+	tabButtons[info[1]] = make("TextButton", {
+		Name = "Tab_" .. info[1],
+		Size = UDim2.fromOffset(100, 34),
+		Position = UDim2.new(1, -50 - (3 - k) * 106, 0, -2),
+		BackgroundColor3 = C.creamDark,
+		FontFace = TITLE_FONT,
+		TextSize = 18,
+		TextColor3 = C.ink,
+		Text = info[2],
+		ZIndex = 21,
+		Parent = panel,
+	}, { corner(12) })
+end
+
+local farmPage = make("Frame", { Name = "FarmPage", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 410), Position = UDim2.fromOffset(0, 70), Visible = false, ZIndex = 21, Parent = panel })
+make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder, Parent = farmPage })
+local farmTitles: { TextLabel } = {}
+local farmHints: { TextLabel } = {}
+for z, zone in FarmData.zones do
+	local col = make("Frame", { Name = zone.id, BackgroundTransparency = 1, Size = UDim2.new(0.5, -6, 1, 0), LayoutOrder = z, ZIndex = 21, Parent = farmPage })
+	make("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = col })
+	local title = text({ Parent = col, Size = UDim2.new(1, 0, 0, 26), Font = TITLE_FONT, TextSize = 20, Text = "" })
+	title.ZIndex = 22
+	farmTitles[z] = title
+	for k, it in zone.items do
+		local slot = make("Frame", { Name = it.id, Size = UDim2.new(1, 0, 0, 44), BackgroundColor3 = C.creamDark, LayoutOrder = k, ZIndex = 22, Parent = col }, { corner(10) })
+		local nameLabel = text({ Parent = slot, Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 3), TextSize = 16, Text = "" })
+		nameLabel.ZIndex = 23
+		local tagLabel = text({ Parent = slot, Size = UDim2.new(1, -16, 0, 16), Position = UDim2.fromOffset(8, 24), TextSize = 12, Text = "" })
+		tagLabel.ZIndex = 23
+		slotLabels[it.id] = { name = nameLabel, tag = tagLabel, face = slot }
+	end
+	local hint = text({
+		Parent = col,
+		Size = UDim2.new(1, 0, 0, 40),
+		TextSize = 13,
+		Color = C.inkSoft,
+		Wrapped = true,
+		Text = "",
+	})
+	farmHints[z] = hint
+	hint.ZIndex = 22
+	hint.LayoutOrder = 99
+end
+
+local function refreshFarmIndex()
+	local count = 0
+	for z, zone in FarmData.zones do
+		local have = 0
+		for _, it in zone.items do
+			local slot = slotLabels[it.id]
+			local rarity = SeaData.Rarity[it.rarity]
+			if found[it.id] then
+				have += 1
+				slot.name.Text = T(it.name, it.nameEn)
+				slot.name.TextColor3 = C.ink
+				slot.face.BackgroundColor3 = C.cream
+			else
+				slot.name.Text = "???"
+				slot.name.TextColor3 = C.inkSoft
+				slot.face.BackgroundColor3 = C.creamDark
+			end
+			slot.tag.Text = T(rarity.name, rarity.nameEn) .. (if it.animal then " · " .. T(it.animal, it.animalEn or "") else "")
+			slot.tag.TextColor3 = rarity.color
+		end
+		count += have
+		local done = have == #zone.items
+		if zone.id == "field" then
+			local window = FarmData.comboWindow(found)
+			farmHints[z].Text = T(
+				"익은 채소를 밟으면 수확 · " .. window .. "초 안에 이어 거두면 콤보 최대 ×" .. FarmData.Combo.max .. (if done then "" else " · 다 모으면 콤보 시간 " .. FarmData.Perks.comboWindow .. "초"),
+				"Step on ripe crops · chain within " .. window .. "s for up to ×" .. FarmData.Combo.max .. (if done then "" else " · complete for " .. FarmData.Perks.comboWindow .. "s")
+			)
+		else
+			local max = FarmData.maxFollowers(found)
+			farmHints[z].Text = T(
+				"동물에 닿으면 따라와요 · " .. max .. "마리까지 줄줄이" .. (if done then "" else " · 다 모으면 " .. FarmData.Perks.maxFollowers .. "마리"),
+				"Touch an animal to lead it · up to " .. max .. " at once" .. (if done then "" else " · complete for " .. FarmData.Perks.maxFollowers)
+			)
+		end
+		farmHints[z].TextColor3 = if done then Color3.fromRGB(63, 138, 58) else C.inkSoft
+		farmTitles[z].Text = T(zone.name, zone.nameEn) .. "  " .. have .. "/" .. #zone.items
+		farmTitles[z].TextColor3 = if have == #zone.items then Color3.fromRGB(63, 138, 58) else C.ink
+	end
+	panelTitle.Text = T("농장·목장 도감  ", "Farm Index  ") .. count .. " / " .. FarmData.totalItems
+	panelSub.Text = T("광장 서쪽 문 → 시골 장터 · 처음 얻은 재료는 세 배", "West plaza gate → Countryside · first finds pay ×3")
+end
+
+local function refreshSeaIndex()
 	local count = 0
 	for id in found do
 		if SeaData.byId[id] and not SeaData.byId[id].treasure then
@@ -1255,6 +1359,29 @@ local function refreshIndex()
 		end
 	end
 	treasureTitle.Text = T("오늘의 보물 (매일 저녁 8시, 서버에 하나)  ", "Daily treasures (8 PM KST, one per server)  ") .. haveTreasure .. "/" .. #SeaData.treasures
+end
+
+local function refreshIndex()
+	for _, inst in seaParts do
+		inst.Visible = indexTab == "sea"
+	end
+	farmPage.Visible = indexTab == "farm"
+	for name, button in tabButtons do
+		button.BackgroundColor3 = if name == indexTab then C.red else C.creamDark
+		button.TextColor3 = if name == indexTab then C.cream else C.ink
+	end
+	if indexTab == "sea" then
+		refreshSeaIndex()
+	else
+		refreshFarmIndex()
+	end
+end
+for name, button in tabButtons do
+	button.MouseButton1Click:Connect(function()
+		indexTab = name
+		refreshIndex()
+		playSfx("tap", 0.05)
+	end)
 end
 
 local function fitPanel()
@@ -1388,5 +1515,100 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 		playSfx("win")
 	elseif kind == "treasureExpired" then
 		toast(T("보물이 바다로 돌아갔어요", "The treasure slipped away"), T("내일 저녁 8시에 다시 나와요", "Back tomorrow at 8 PM KST"), false, 4)
+	end
+end)
+
+-- ---------------------------------------------------------------- 시골 장터 (밭·목장)
+local function farmLabel(id: string): string
+	local entry = FarmData.byId[id]
+	if not entry then
+		return id
+	end
+	local rarity = SeaData.Rarity[entry.item.rarity]
+	return T(entry.item.name, entry.item.nameEn) .. " · " .. T(rarity.name, rarity.nameEn)
+end
+
+-- 세상 속 한 지점 위로 숫자가 톡 튀어 오른다 (수확한 자리)
+local function worldPop(position: Vector3, line: string, color: Color3, size: number)
+	local camera = workspace.CurrentCamera
+	local point, onScreen = camera:WorldToViewportPoint(position)
+	if not onScreen then
+		return
+	end
+	local label = text({
+		Parent = gui,
+		Size = UDim2.fromOffset(260, 40),
+		Position = UDim2.fromOffset(point.X, point.Y - 36),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Font = TITLE_FONT,
+		TextSize = size,
+		Color = color,
+		AlignX = Enum.TextXAlignment.Center,
+		Text = line,
+	})
+	make("UIStroke", { Color = C.redDark, Thickness = 2.5, Parent = label })
+	local pop = make("UIScale", { Scale = 0.4, Parent = label })
+	TweenService:Create(pop, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = uiScale }):Play()
+	TweenService:Create(label, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = label.Position - UDim2.fromOffset(0, 80), TextTransparency = 1 }):Play()
+	task.delay(1, label.Destroy, label)
+end
+
+local function animalName(id: string): string
+	local entry = FarmData.byId[id]
+	return if entry then T(entry.item.animal or "", entry.item.animalEn or "") else ""
+end
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if typeof(info) ~= "table" then
+		return
+	end
+	if kind == "harvested" then
+		local line = "+" .. Format.number(info.amount, true)
+		if (info.combo or 1) > 1 then
+			line ..= T("  콤보 " .. info.combo .. " ×", "  combo " .. info.combo .. " ×") .. string.format("%g", info.mult)
+		end
+		local entry = FarmData.byId[info.id]
+		local color = C.cream
+		if entry and entry.item.rarity ~= "common" then
+			color = SeaData.Rarity[entry.item.rarity].color:Lerp(C.cream, 0.2)
+		end
+		worldPop(Vector3.new(info.x, info.y, info.z), line, color, if (info.combo or 1) >= 5 then 32 else 26)
+		-- 콤보가 이어질수록 소리가 조금씩 높아진다
+		local template = sfxTemplates.pop
+		if template then
+			local sound = template:Clone()
+			sound.PlaybackSpeed = 1 + math.min(info.combo or 1, 12) * 0.05
+			sound.Parent = SoundService
+			sound:Play()
+			task.delay(2, sound.Destroy, sound)
+		end
+		if info.isNew then
+			toast(T("새 채소 발견!", "New crop!"), farmLabel(info.id) .. "  +" .. Format.number(info.amount, true) .. T(" (처음이라 ×3)", " (first ×3)"), true, 4)
+			playSfx("win")
+		end
+		bumpCounter(1.08)
+	elseif kind == "caught" then
+		local name = animalName(info.id)
+		toast(T(name .. " 잡았다!", "Caught a " .. name .. "!"), T("졸졸 따라와요 · " .. info.count .. "/" .. info.max .. " · 우리로 데려가요", "It follows you · " .. info.count .. "/" .. info.max .. " · lead it to the pen"), false, 2.5)
+		playSfx("buy")
+	elseif kind == "escaped" then
+		local name = animalName(info.id)
+		toast(T(name .. "이(가) 도망갔어요", "The " .. name .. " ran off"), T("너무 멀어지면 목장으로 돌아가요", "Animals go home if you get too far"), false, 3)
+	elseif kind == "farmComplete" then
+		if info.zone == FarmData.FIELD then
+			toast(T("밭 도감 완성!", "Field complete!"), T("콤보 시간 " .. FarmData.Combo.window .. "초 → " .. FarmData.Perks.comboWindow .. "초", "Combo window " .. FarmData.Combo.window .. "s → " .. FarmData.Perks.comboWindow .. "s"), true, 5)
+		else
+			toast(T("목장 도감 완성!", "Ranch complete!"), T("이제 동물 " .. FarmData.Perks.maxFollowers .. "마리까지 데려가요", "Lead up to " .. FarmData.Perks.maxFollowers .. " animals now"), true, 5)
+		end
+		playSfx("win")
+	elseif kind == "penned" then
+		local names, anyNew = {}, false
+		for _, row in info.items do
+			table.insert(names, farmLabel(row.id) .. (if row.isNew then T(" (처음 ×3)", " (new ×3)") else ""))
+			anyNew = anyNew or row.isNew
+		end
+		toast(if anyNew then T("새 재료 발견!", "New ingredient!") else T("우리에 넣었어요", "Penned!"), "+" .. Format.number(info.total, true) .. "  " .. table.concat(names, ", "), anyNew, 4)
+		playSfx("win")
+		bumpCounter(1.15)
 	end
 end)

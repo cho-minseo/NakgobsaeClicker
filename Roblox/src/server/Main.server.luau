@@ -12,6 +12,7 @@ local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
 local Golden = require(script.Parent.Golden)
 local Expedition = require(script.Parent.Expedition)
+local Farm = require(script.Parent.Farm)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
@@ -121,6 +122,15 @@ Expedition.init({
 		local session = sessions[player]
 		return Economy.walkSpeed(if session then session.state.speedLevel or 0 else 0)
 	end,
+})
+
+-- 시골 장터 (밭·목장) 시작
+Farm.init({
+	sessionOf = function(player: Player)
+		return sessions[player]
+	end,
+	earn = earn,
+	sync = sync,
 })
 
 -- ---------------------------------------------------------------- 친구 부스트
@@ -238,6 +248,25 @@ local function onPlayerAdded(player: Player)
 			if player:GetAttribute("DebugHarbor") then
 				player:SetAttribute("DebugHarbor", nil)
 				Expedition.toHarbor(player)
+			end
+		end)
+		-- player:SetAttribute("DebugFound", "id,id,..."): 도감을 이 재료들만 찾은 상태로 바꾼다 ("" = 비우기)
+		player:GetAttributeChangedSignal("DebugFound"):Connect(function()
+			local list = player:GetAttribute("DebugFound")
+			if typeof(list) == "string" then
+				player:SetAttribute("DebugFound", nil)
+				table.clear(session.state.found)
+				for id in string.gmatch(list, "[^,]+") do
+					session.state.found[id] = true
+				end
+				sync(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugFarm", true): 시골 장터 입구로 보낸다
+		player:GetAttributeChangedSignal("DebugFarm"):Connect(function()
+			if player:GetAttribute("DebugFarm") then
+				player:SetAttribute("DebugFarm", nil)
+				Farm.toFarm(player)
 			end
 		end)
 		-- player:SetAttribute("DebugOffline", 초): 그만큼 자리를 비웠다가 돌아온 것처럼 낙곱새를 받는다
