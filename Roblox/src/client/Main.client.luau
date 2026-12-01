@@ -1408,19 +1408,65 @@ Remotes.State.OnClientEvent:Connect(function(snapshot)
 	end
 end)
 
+-- 게임패스 버튼: 낙곱새 2배 (게임패스 번호가 정해져야 보인다)
+local Passes = require(Shared.Passes)
+local MarketplaceService = game:GetService("MarketplaceService")
+local passFace = card({ Name = "PassToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -272, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Color = C.red, ShadowColor = C.redDark, Parent = gui })
+local passHolder = passFace.Parent :: Frame
+passHolder.Visible = Passes.double.id ~= 0
+local passButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.cream, Text = T("낙곱새 ×2", "Stew ×2"), Parent = passFace })
+local ownsDouble = false
+local function refreshPassButton()
+	if ownsDouble then
+		passFace.BackgroundColor3 = C.cream
+		passHolder.BackgroundColor3 = C.shadow
+		passButton.TextColor3 = C.ink
+		passButton.Text = T("×2 적용 중", "×2 active")
+	else
+		passFace.BackgroundColor3 = C.red
+		passHolder.BackgroundColor3 = C.redDark
+		passButton.TextColor3 = C.cream
+		passButton.Text = T("낙곱새 ×2", "Stew ×2")
+	end
+end
+passButton.MouseButton1Click:Connect(function()
+	playSfx("tap", 0.05)
+	if not ownsDouble and Passes.double.id ~= 0 then
+		MarketplaceService:PromptGamePassPurchase(player, Passes.double.id)
+	end
+end)
+Remotes.State.OnClientEvent:Connect(function(snapshot)
+	if (snapshot.doubleIncome == true) ~= ownsDouble then
+		ownsDouble = snapshot.doubleIncome == true
+		refreshPassButton()
+	end
+end)
+Remotes.Announce.OnClientEvent:Connect(function(kind)
+	if kind == "passBought" then
+		toast(T("낙곱새 2배!", "Double stew!"), T("이제 모든 수입이 2배예요 · 고마워요!", "All income is doubled · thank you!"), true, 5)
+		playSfx("win")
+		bumpCounter(1.25)
+	end
+end)
+
 -- 도감 버튼 자리: PC는 상점 버튼 왼쪽, 휴대폰은 상점 버튼 바로 아래
 local function placeIndexButton()
 	task.defer(function()
 		local s = if compact then 0.85 else 1
 		scaleOf(indexHolder).Scale = s
+		scaleOf(passHolder).Scale = s
 		if compact then
 			indexHolder.AnchorPoint = Vector2.new(0, 0.5)
 			indexHolder.Position = UDim2.new(0, 10, 0.42, 50 * s)
+			passHolder.AnchorPoint = Vector2.new(0, 0.5)
+			passHolder.Position = UDim2.new(0, 10, 0.42, 100 * s)
 			carryBanner.Position = UDim2.new(0.5, 0, 0, toastTop)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 0)
 		else
 			indexHolder.AnchorPoint = Vector2.new(1, 1)
 			indexHolder.Position = UDim2.new(1, -144, 1, -12)
+			passHolder.AnchorPoint = Vector2.new(1, 1)
+			passHolder.Position = UDim2.new(1, -272, 1, -12)
 			carryBanner.Position = UDim2.new(0.5, 0, 1, -170)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 1)
 		end

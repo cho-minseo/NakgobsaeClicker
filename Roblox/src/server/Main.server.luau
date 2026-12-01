@@ -12,6 +12,8 @@ local PlayerData = require(script.Parent.PlayerData)
 local Plots = require(script.Parent.Plots)
 local Golden = require(script.Parent.Golden)
 local Expedition = require(script.Parent.Expedition)
+local MarketplaceService = game:GetService("MarketplaceService")
+local Passes = require(Shared.Passes)
 local Farm = require(script.Parent.Farm)
 
 local AUTOSAVE_INTERVAL = 60
@@ -40,6 +42,7 @@ type Session = {
 	goldenTimer: number, -- 다음 내 부지 황금 낙곱새까지 남은 시간
 	goldenRemove: (() -> ())?, -- 지금 떠 있는 내 황금 낙곱새 (없으면 nil)
 	friendBoost: number, -- 친구 부스트 (0.2 = +20%)
+	doubleIncome: boolean, -- 낙곱새 2배 게임패스
 }
 
 local sessions: { [Player]: Session } = {}
@@ -56,9 +59,14 @@ end
 local plazaGoldenTimer = 0
 local plazaGoldenUp = false
 
+-- 게임패스 배율 (모든 수입에 곱한다)
+local function incomeMult(session: Session): number
+	return if session.doubleIncome then Passes.double.multiplier else 1
+end
+
 local function cpsNow(session: Session): number
 	local frenzy = if session.frenzyLeft > 0 then GameData.frenzyMultiplier else 1
-	return session.production.cps * frenzy * (1 + session.friendBoost)
+	return session.production.cps * frenzy * (1 + session.friendBoost) * incomeMult(session)
 end
 
 local function randomBetween(range: { number }): number
@@ -79,7 +87,8 @@ local function snapshot(session: Session)
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
 		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
 		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
-		perClick = Economy.perClick(p),
+		perClick = Economy.perClick(p) * incomeMult(session),
+		doubleIncome = session.doubleIncome,
 		buildings = s.buildings,
 		upgrades = s.upgrades,
 	}
@@ -122,6 +131,10 @@ Expedition.init({
 		local session = sessions[player]
 		return Economy.walkSpeed(if session then session.state.speedLevel or 0 else 0)
 	end,
+	incomeMult = function(player: Player): number
+		local session = sessions[player]
+		return if session then incomeMult(session) else 1
+	end,
 })
 
 -- 시골 장터 (밭·목장) 시작
@@ -131,7 +144,21 @@ Farm.init({
 	end,
 	earn = earn,
 	sync = sync,
+	incomeMult = function(player: Player): number
+		local session = sessions[player]
+		return if session then incomeMult(session) else 1
+	end,
 })
+
+-- 게임 안에서 게임패스를 사면 바로 적용
+MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
+	local session = sessions[player]
+	if purchased and session and passId == Passes.double.id and Passes.double.id ~= 0 then
+		session.doubleIncome = true
+		sync(player, session)
+		Remotes.Announce:FireClient(player, "passBought", { pass = "double" })
+	end
+end)
 
 -- ---------------------------------------------------------------- 친구 부스트
 -- 친구 여부는 로블록스 서버에 물어봐야 해서 느리다. 한 번 물어본 짝은 기억해 둔다.
@@ -173,7 +200,7 @@ local function grantOffline(player: Player, session: Session, seconds: number)
 		return
 	end
 	seconds = math.min(seconds, OFFLINE_MAX_SECONDS)
-	local amount = session.production.cps * seconds * OFFLINE_RATE
+	local amount = session.production.cps * seconds * OFFLINE_RATE * incomeMult(session)
 	if amount < 1 then
 		return
 	end
@@ -216,8 +243,19 @@ local function onPlayerAdded(player: Player)
 		goldenTimer = randomBetween(GameData.goldenSpawnInterval),
 		goldenRemove = nil,
 		friendBoost = 0,
+		doubleIncome = false,
 	}
 	sessions[player] = session
+	-- 게임패스를 가졌는지 로블록스에 물어본다 (느려서 기다리지 않고 따로)
+	if Passes.double.id ~= 0 then
+		task.spawn(function()
+			local owns, result = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, Passes.double.id)
+			if owns and result and sessions[player] == session then
+				session.doubleIncome = true
+				sync(player, session)
+			end
+		end)
+	end
 	Plots.refresh(plot, state.buildings, false)
 	sync(player, session)
 	task.spawn(refreshFriendBoosts)
@@ -259,6 +297,15 @@ local function onPlayerAdded(player: Player)
 				for id in string.gmatch(list, "[^,]+") do
 					session.state.found[id] = true
 				end
+				sync(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugDouble", true/false): 낙곱새 2배 게임패스를 가진 것처럼
+		player:GetAttributeChangedSignal("DebugDouble"):Connect(function()
+			local on = player:GetAttribute("DebugDouble")
+			if on ~= nil then
+				player:SetAttribute("DebugDouble", nil)
+				session.doubleIncome = on == true
 				sync(player, session)
 			end
 		end)
@@ -341,7 +388,7 @@ for _, plotModel in workspace:WaitForChild("Plots"):GetChildren() do
 			return
 		end
 		session.clickTokens -= 1
-		local amount = Economy.perClick(session.production)
+		local amount = Economy.perClick(session.production) * incomeMult(session)
 		earn(session, amount)
 		session.state.handmade += amount
 		session.state.clicks += 1
@@ -357,7 +404,7 @@ local function claimGolden(player: Player, session: Session, plaza: boolean)
 	if math.random() < 0.5 then
 		local fromBank = session.state.cookies * GameData.luckyBankRatio
 		local fromCps = session.production.cps * GameData.luckyMaxCpsSeconds
-		local reward = math.min(fromBank, fromCps) + 13
+		local reward = (math.min(fromBank, fromCps) + 13) * incomeMult(session)
 		earn(session, reward)
 		result = { effect = "lucky", amount = reward, plaza = plaza }
 	else

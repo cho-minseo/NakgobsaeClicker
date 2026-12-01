@@ -141,7 +141,7 @@ local function grant(player: Player, it: FarmData.Item, zone: number, multiplier
 		return nil, false
 	end
 	local wasComplete = FarmData.zoneComplete(session.state.found, zone)
-	local amount = FarmData.reward(zone, it.rarity, session.production.cps) * multiplier
+	local amount = FarmData.reward(zone, it.rarity, session.production.cps) * multiplier * api.incomeMult(player)
 	local isNew = not session.state.found[it.id]
 	if isNew then
 		session.state.found[it.id] = true

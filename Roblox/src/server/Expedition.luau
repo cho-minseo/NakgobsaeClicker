@@ -391,7 +391,7 @@ local function deliver(player: Player)
 		return
 	end
 	local it = info.item
-	local amount = if isTreasure(it) then SeaData.treasureReward(session.production.cps) else SeaData.reward(info.zone, it.rarity, session.production.cps)
+	local amount = (if isTreasure(it) then SeaData.treasureReward(session.production.cps) else SeaData.reward(info.zone, it.rarity, session.production.cps)) * api.incomeMult(player)
 	local isNew = not session.state.found[it.id]
 	local tierBefore = SeaData.netTier(session.state.found)
 	if isNew then
