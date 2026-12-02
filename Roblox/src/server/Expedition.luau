@@ -419,6 +419,7 @@ local function deliver(player: Player)
 		amount *= 3 -- 처음 가져온 재료는 세 배
 	end
 	api.earn(session, amount)
+	api.mission(player, "sea", 1)
 	api.sync(player, session)
 	local tierAfter = SeaData.netTier(session.state.found)
 	if isTreasure(it) then

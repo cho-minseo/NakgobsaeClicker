@@ -152,6 +152,7 @@ local function grant(player: Player, it: FarmData.Item, zone: number, multiplier
 	end
 	amount = math.floor(amount)
 	api.earn(session, amount)
+	api.mission(player, "farm", 1)
 	api.sync(player, session)
 	if not wasComplete and FarmData.zoneComplete(session.state.found, zone) then
 		-- 도감 완성 보상 알림 (뜰채 단계처럼)

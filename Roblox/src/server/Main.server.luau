@@ -16,6 +16,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Passes = require(Shared.Passes)
 local Farm = require(script.Parent.Farm)
 local Decor = require(script.Parent.Decor)
+local Missions = require(Shared.Missions)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
@@ -90,6 +91,8 @@ local function snapshot(session: Session)
 		rebirths = s.rebirths,
 		runBaked = s.runBaked,
 		decor = s.decor,
+		missions = s.missions,
+		missionLeft = Missions.secondsLeft(),
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
 		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
 		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
@@ -162,6 +165,52 @@ local function earn(session: Session, amount: number)
 	session.state.runBaked += amount
 end
 
+-- ---------------------------------------------------------------- 일일 미션
+-- 오늘 미션이 아니면 새로 정한다 (자정을 넘겨도 접속 중에 바뀐다)
+local function ensureMissions(player: Player, session: Session): Missions.State
+	local today = Missions.today()
+	local m = session.state.missions
+	if not m or m.day ~= today then
+		m = Missions.newState(today, player.UserId)
+		session.state.missions = m
+		session.dirty = true
+	end
+	return m
+end
+
+-- kind 종류 미션을 amount만큼 진행한다. 다 채우면 바로 상을 주고 화면에 알린다.
+local function missionProgress(player: Player, session: Session, kind: string, amount: number)
+	local m = ensureMissions(player, session)
+	for index, slot in m.slots do
+		local def = Missions.byId[slot.id]
+		if slot.done or not def or def.kind ~= kind then
+			continue
+		end
+		slot.progress = math.min(def.target, slot.progress + amount)
+		session.dirty = true
+		if slot.progress >= def.target then
+			slot.done = true
+			local reward = Missions.reward(session.production.cps, incomeMult(session), false)
+			earn(session, reward)
+			Remotes.Announce:FireClient(player, "missionDone", { index = index, id = slot.id, amount = reward })
+			local all = true
+			for _, other in m.slots do
+				all = all and other.done
+			end
+			if all and not m.bonus then
+				m.bonus = true
+				local bonus = Missions.reward(session.production.cps, incomeMult(session), true)
+				earn(session, bonus)
+				task.delay(1.5, function()
+					if player.Parent then
+						Remotes.Announce:FireClient(player, "missionAll", { amount = bonus })
+					end
+				end)
+			end
+		end
+	end
+end
+
 local function teleportToPlot(player: Player, session: Session)
 	local character = player.Character
 	if not character or not session.plot then
@@ -181,6 +230,12 @@ Expedition.init({
 	earn = earn,
 	sync = sync,
 	plotOf = Plots.of,
+	mission = function(player: Player, kind: string, amount: number)
+		local session = sessions[player]
+		if session then
+			missionProgress(player, session, kind, amount)
+		end
+	end,
 	walkSpeedOf = function(player: Player): number
 		local session = sessions[player]
 		return Economy.walkSpeed(if session then session.state.speedLevel or 0 else 0)
@@ -195,6 +250,12 @@ Expedition.init({
 Farm.init({
 	sessionOf = function(player: Player)
 		return sessions[player]
+	end,
+	mission = function(player: Player, kind: string, amount: number)
+		local session = sessions[player]
+		if session then
+			missionProgress(player, session, kind, amount)
+		end
 	end,
 	earn = earn,
 	sync = sync,
@@ -322,6 +383,7 @@ local function onPlayerAdded(player: Player)
 		doubleIncome = false,
 	}
 	sessions[player] = session
+	ensureMissions(player, session)
 	-- 게임패스를 가졌는지 로블록스에 물어본다 (느려서 기다리지 않고 따로)
 	if Passes.double.id ~= 0 then
 		task.spawn(function()
@@ -383,6 +445,15 @@ local function onPlayerAdded(player: Player)
 			if on ~= nil then
 				player:SetAttribute("DebugDouble", nil)
 				session.doubleIncome = on == true
+				sync(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugMission", "종류:양"): 일일 미션을 그만큼 진행한다 (예: "click:300", "play:900")
+		player:GetAttributeChangedSignal("DebugMission"):Connect(function()
+			local kind, amount = string.match(tostring(player:GetAttribute("DebugMission") or ""), "^(%a+):([%d%.]+)$")
+			if kind then
+				player:SetAttribute("DebugMission", nil)
+				missionProgress(player, session, kind, tonumber(amount) :: number)
 				sync(player, session)
 			end
 		end)
@@ -498,6 +569,7 @@ for _, plotModel in workspace:WaitForChild("Plots"):GetChildren() do
 		session.state.clicks += 1
 		session.dirty = true
 		Remotes.Clicked:FireClient(player, amount)
+		missionProgress(player, session, "click", 1)
 	end)
 end
 
@@ -516,6 +588,7 @@ local function claimGolden(player: Player, session: Session, plaza: boolean)
 		result = { effect = "frenzy", duration = GameData.frenzyDuration, multiplier = GameData.frenzyMultiplier, plaza = plaza }
 	end
 	Remotes.Golden:FireClient(player, result)
+	missionProgress(player, session, "golden", 1)
 	sync(player, session)
 end
 
@@ -609,6 +682,7 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 		recalc(session)
 		Plots.refresh(session.plot, state.buildings, true)
 		Remotes.Purchased:FireClient(player, "building", index)
+		missionProgress(player, session, "buy", amount)
 	elseif kind == "speed" then
 		local level = state.speedLevel or 0
 		if level >= Economy.Speed.maxLevel then
@@ -686,8 +760,10 @@ RunService.Heartbeat:Connect(function(dt)
 		end
 	end
 	if syncTimer >= SYNC_INTERVAL then
+		local elapsed = syncTimer
 		syncTimer = 0
 		for player, session in sessions do
+			missionProgress(player, session, "play", elapsed)
 			sync(player, session)
 		end
 	end

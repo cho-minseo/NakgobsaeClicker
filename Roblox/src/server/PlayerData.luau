@@ -18,6 +18,7 @@ local Economy = require(Shared.Economy)
 local SeaData = require(Shared.SeaData)
 local FarmData = require(Shared.FarmData)
 local DecorData = require(Shared.DecorData)
+local Missions = require(Shared.Missions)
 
 local PlayerData = {}
 
@@ -92,6 +93,7 @@ local function serialize(state: Economy.State)
 		speedLevel = state.speedLevel,
 		rebirths = state.rebirths,
 		runBaked = state.runBaked,
+		missions = state.missions,
 		-- 꾸미기는 "id:x:z:r" 글자로 줄여서 저장한다
 		decor = (function()
 			local list = {}
@@ -134,6 +136,19 @@ local function deserialize(data): Economy.State
 	end
 	-- 환생이 생기기 전 세이브는 지금까지 번 것 전부가 이번 판
 	state.runBaked = tonumber(data.runBaked) or state.totalBaked
+	-- 일일 미션: 모르는 미션이 섞였거나 모양이 이상하면 버린다 (서버가 오늘 것으로 새로 만든다)
+	local m = data.missions
+	if type(m) == "table" and type(m.day) == "number" and type(m.slots) == "table" and #m.slots == 3 then
+		local slots = {}
+		for _, slot in m.slots do
+			if type(slot) == "table" and Missions.byId[slot.id] then
+				table.insert(slots, { id = slot.id, progress = math.max(0, tonumber(slot.progress) or 0), done = slot.done == true })
+			end
+		end
+		if #slots == 3 then
+			state.missions = { day = m.day, slots = slots, bonus = m.bonus == true }
+		end
+	end
 	state.speedLevel = math.clamp(math.floor(tonumber(data.speedLevel) or 0), 0, Economy.Speed.maxLevel)
 	for _, id in data.found or {} do
 		if SeaData.byId[id] or FarmData.byId[id] then

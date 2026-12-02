@@ -1827,3 +1827,168 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 		bumpCounter(1.15)
 	end
 end)
+
+
+-- ---------------------------------------------------------------- 일일 미션
+-- PC: 왼쪽 아래 낙곱새 카드 위쪽에 늘 보이는 작은 카드 (제목을 누르면 접고 편다).
+-- 휴대폰: 왼쪽 버튼 줄의 "미션" 버튼을 누르면 화면 가운데에 같은 카드가 뜬다.
+local Missions = require(Shared.Missions)
+local GREEN = Color3.fromRGB(78, 138, 58)
+local MISSION_W, ROW_H = 340, 30
+
+local missionCard = card({ Name = "Missions", Size = UDim2.fromOffset(MISSION_W, 40 + 3 * ROW_H + 15), Position = UDim2.new(0, 14, 1, -232), AnchorPoint = Vector2.new(0, 1), Depth = 5, Parent = gui })
+local missionHolder = missionCard.Parent :: Frame
+local missionHeader = make("TextButton", { Name = "Header", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Text = "", AutoButtonColor = false, Parent = missionCard })
+local missionTitle = text({ Parent = missionHeader, Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(14, 2), Font = TITLE_FONT, TextSize = 19, Text = T("오늘의 미션", "Daily missions") })
+local missionInfo = text({ Parent = missionHeader, Size = UDim2.new(0.5, -14, 1, 0), Position = UDim2.new(0.5, 0, 0, 2), TextSize = 13, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Right, Text = "" })
+local missionClose = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -6, 0, 4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = "X", Visible = false, Parent = missionCard }, { corner(10) })
+
+local missionRows = {}
+for i = 1, 3 do
+	local row = make("Frame", { Name = "Row" .. i, BackgroundColor3 = C.creamDark, Size = UDim2.new(1, -20, 0, ROW_H - 4), Position = UDim2.fromOffset(10, 36 + (i - 1) * ROW_H), Parent = missionCard }, { corner(8) })
+	local fill = make("Frame", { Name = "Fill", BackgroundColor3 = Color3.fromRGB(246, 214, 160), Size = UDim2.fromScale(0, 1), Parent = row }, { corner(8) })
+	local label = text({ Parent = row, Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(10, 0), TextSize = 14, Text = "" })
+	local count = text({ Parent = row, Size = UDim2.new(0, 84, 1, 0), Position = UDim2.new(1, -94, 0, 0), TextSize = 14, AlignX = Enum.TextXAlignment.Right, Text = "" })
+	missionRows[i] = { row = row, fill = fill, label = label, count = count }
+end
+
+local missionState = nil
+local missionLeft = 0
+local missionFolded = false
+local missionPhoneOpen = false
+
+local function progressText(def, progress: number): string
+	if def.kind == "play" then
+		return string.format("%d/%d", math.floor(progress / 60), math.floor(def.target / 60)) .. T("분", " min")
+	end
+	return string.format("%d/%d", math.floor(progress), def.target)
+end
+
+local function refreshMissions()
+	local m = missionState
+	local doneCount = 0
+	for i, r in missionRows do
+		local slot = m and m.slots and m.slots[i]
+		local def = slot and Missions.byId[slot.id]
+		if not def then
+			r.label.Text = "…"
+			r.count.Text = ""
+			r.fill.Size = UDim2.fromScale(0, 1)
+			continue
+		end
+		r.label.Text = T(def.ko, def.en)
+		if slot.done then
+			doneCount += 1
+			r.count.Text = T("완료", "Done")
+			r.count.TextColor3 = GREEN
+			r.label.TextColor3 = C.inkSoft
+			r.fill.BackgroundColor3 = Color3.fromRGB(200, 226, 176)
+			r.fill.Size = UDim2.fromScale(1, 1)
+		else
+			r.count.Text = progressText(def, slot.progress)
+			r.count.TextColor3 = C.ink
+			r.label.TextColor3 = C.ink
+			r.fill.BackgroundColor3 = Color3.fromRGB(246, 214, 160)
+			r.fill.Size = UDim2.fromScale(math.clamp(slot.progress / def.target, 0, 1), 1)
+		end
+	end
+	local h = math.floor(missionLeft / 3600)
+	local mins = math.floor(missionLeft % 3600 / 60)
+	local reset = if h > 0 then T(h .. "시간 " .. mins .. "분 뒤 새 미션", "new in " .. h .. "h " .. mins .. "m") else T(mins .. "분 뒤 새 미션", "new in " .. mins .. "m")
+	missionInfo.Text = doneCount .. "/3 · " .. reset
+end
+
+local function layoutMissions()
+	task.defer(function()
+		local decorating = player:GetAttribute("Decorating") == true
+		missionClose.Visible = compact == true
+		missionInfo.Size = UDim2.new(0.5, if compact then -48 else -14, 1, 0) -- 휴대폰은 닫기 버튼 자리를 비운다
+		if compact then
+			scaleOf(missionHolder).Scale = 0.85
+			missionHolder.AnchorPoint = Vector2.new(0.5, 0.5)
+			missionHolder.Position = UDim2.fromScale(0.5, 0.5)
+			missionHolder.Size = UDim2.fromOffset(MISSION_W, 40 + 3 * ROW_H + 10 + 5)
+			missionHolder.Visible = missionPhoneOpen and not decorating
+		else
+			scaleOf(missionHolder).Scale = 1
+			missionHolder.AnchorPoint = Vector2.new(0, 1)
+			-- 낙곱새 카드 · 황금 타이머 · (대박 장사 · 보물 띠) 위로
+			local top = if treasureChip.Visible then -232 elseif frenzyChip.Visible then -192 else -152
+			missionHolder.Position = UDim2.new(0, 14, 1, top)
+			missionHolder.Size = UDim2.fromOffset(MISSION_W, if missionFolded then 42 else 40 + 3 * ROW_H + 10 + 5)
+			missionHolder.Visible = not decorating
+		end
+		for _, r in missionRows do
+			r.row.Visible = compact or not missionFolded
+		end
+	end)
+end
+
+-- 휴대폰: 왼쪽 버튼 줄 맨 아래 "미션" 버튼
+local missionFace = card({ Name = "MissionToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(0, 10, 0.42, 250), AnchorPoint = Vector2.new(0, 0.5), Depth = 4, Parent = gui })
+local missionToggleHolder = missionFace.Parent :: Frame
+local missionToggle = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("미션", "Missions"), Parent = missionFace })
+local function placeMissionToggle()
+	task.defer(function()
+		local s = 0.85
+		scaleOf(missionToggleHolder).Scale = s
+		local passShown = Passes.double.id ~= 0
+		missionToggleHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 250 else 200) * s)
+		missionToggleHolder.Visible = compact == true and player:GetAttribute("Decorating") ~= true
+	end)
+end
+
+missionHeader.MouseButton1Click:Connect(function()
+	if compact then
+		return
+	end
+	missionFolded = not missionFolded
+	playSfx("tap", 0.05)
+	layoutMissions()
+end)
+missionToggle.MouseButton1Click:Connect(function()
+	missionPhoneOpen = not missionPhoneOpen
+	playSfx("tap", 0.05)
+	layoutMissions()
+end)
+missionClose.MouseButton1Click:Connect(function()
+	missionPhoneOpen = false
+	playSfx("tap", 0.05)
+	layoutMissions()
+end)
+
+for _, signal in { gui:GetPropertyChangedSignal("AbsoluteSize"), player:GetAttributeChangedSignal("DebugLayout"), player:GetAttributeChangedSignal("Decorating"), frenzyChip:GetPropertyChangedSignal("Visible"), treasureChip:GetPropertyChangedSignal("Visible") } do
+	signal:Connect(function()
+		layoutMissions()
+		placeMissionToggle()
+	end)
+end
+layoutMissions()
+placeMissionToggle()
+
+Remotes.State.OnClientEvent:Connect(function(snapshot)
+	missionState = snapshot.missions
+	missionLeft = tonumber(snapshot.missionLeft) or 0
+	refreshMissions()
+end)
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if kind == "missionDone" and typeof(info) == "table" then
+		local def = Missions.byId[info.id]
+		toast(T("미션 완료!", "Mission complete!"), (if def then T(def.ko, def.en) .. "  " else "") .. "+" .. Format.number(info.amount, true), true, 4)
+		playSfx("win")
+		bumpCounter(1.15)
+		local r = missionRows[info.index]
+		if r then
+			local pop = make("UIScale", { Scale = 1.08, Parent = r.row })
+			TweenService:Create(pop, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+			task.delay(0.5, function()
+				pop:Destroy()
+			end)
+		end
+	elseif kind == "missionAll" and typeof(info) == "table" then
+		toast(T("오늘 미션 모두 끝!", "All missions done!"), T("보너스 +", "Bonus +") .. Format.number(info.amount, true) .. T(" · 내일 또 만나요", " · see you tomorrow"), true, 5)
+		playSfx("win")
+		bumpCounter(1.3)
+	end
+end)
