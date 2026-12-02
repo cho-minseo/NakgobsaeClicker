@@ -13,6 +13,7 @@ local GameData = require(Shared.GameData)
 local Economy = require(Shared.Economy)
 local HomeShop = require(script.Parent.HomeShop)
 local BuildingArt = require(script.Parent.BuildingArt)
+local PlazaArt = require(script.Parent.PlazaArt)
 
 local Plots = {}
 
@@ -314,6 +315,7 @@ local function buildPlaza()
 	lobby.Neutral = true
 	lobby.Duration = 0
 	lobby.Parent = root
+	PlazaArt.build(root)
 end
 
 -- 건물 한 칸의 겉모습을 단계에 맞게 다시 만든다.
