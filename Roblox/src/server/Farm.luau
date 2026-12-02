@@ -401,6 +401,17 @@ local function buildField()
 	part({ Name = "Scarecrow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 2.6, 2.6), CFrame = CFrame.new(scare + Vector3.new(0, 8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(200, 160, 80), Material = Enum.Material.Fabric }).Parent = root
 	part({ Name = "Scarecrow", Size = Vector3.new(2.2, 2.4, 1), CFrame = CFrame.new(scare + Vector3.new(0, 5.4, 0)), Color = Color3.fromRGB(70, 110, 170), Material = Enum.Material.Fabric }).Parent = root
 	signPost(FIELD_CENTER + Vector3.new(w / 2 + 3, 0.5, d / 2 - 6), "밭 · 익은 채소를 밟아요|Field · step on ripe crops", 14, math.rad(90))
+	-- 수확한 채소 바구니 (3D 모델, ServerStorage.FarmModels.Basket)
+	local models = ServerStorage:FindFirstChild("FarmModels")
+	local basket = models and models:FindFirstChild("Basket")
+	if basket and basket:IsA("BasePart") then
+		for k, offset in { Vector3.new(-w / 2 - 3.5, 0, -d / 2 + 3), Vector3.new(-w / 2 - 3, 0, -d / 2 + 8) } do
+			local b = basket:Clone()
+			b.Anchored = true
+			b.CFrame = CFrame.new(FIELD_CENTER + offset + Vector3.new(0, 0.5 + b.Size.Y / 2, 0)) * CFrame.Angles(0, math.rad(k * 70), 0)
+			b.Parent = root
+		end
+	end
 end
 
 local function fieldTick()

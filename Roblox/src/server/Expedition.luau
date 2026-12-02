@@ -8,6 +8,7 @@ local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SeaData = require(Shared.SeaData)
@@ -164,7 +165,21 @@ local function ingredientModel(it: SeaData.Item): Model
 		p.Parent = m
 		return p
 	end
-	if it.shape == "octopus" then
+	-- 3D 모델(ServerStorage.SeaModels)이 있으면 그것을 쓴다. 원래 색과 가까우면 무늬를 살리고, 아니면 재료 색으로 칠한다.
+	local seaModels = ServerStorage:FindFirstChild("SeaModels")
+	local mesh = seaModels and seaModels:FindFirstChild(if it.shape == "crab" then "Crab" elseif it.shape == "octopus" then "Octopus" else "")
+	if mesh and mesh:IsA("MeshPart") then
+		local p = mesh:Clone()
+		local base = p:GetAttribute("BaseColor")
+		local look = p:FindFirstChildWhichIsA("SurfaceAppearance")
+		local close = typeof(base) == "Color3" and math.abs(base.R - c.R) + math.abs(base.G - c.G) + math.abs(base.B - c.B) < 0.45
+		if look and not close then
+			look:Destroy()
+		end
+		p.Color = c
+		p.Material = Enum.Material.SmoothPlastic
+		p.Parent = m
+	elseif it.shape == "octopus" then
 		add({ Shape = Enum.PartType.Ball, Size = Vector3.new(1.8, 1.8, 1.8), CFrame = CFrame.new(0, 0.7, 0) })
 		for k = 0, 7 do
 			local a = k / 8 * math.pi * 2
