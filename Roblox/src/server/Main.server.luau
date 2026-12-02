@@ -37,6 +37,7 @@ type Session = {
 	production: Economy.Production,
 	plot: any,
 	canSave: boolean,
+	lost: boolean?, -- 다른 서버가 세이브를 넘겨받음 (더 저장하지 않는다)
 	clickTokens: number,
 	dirty: boolean,
 	frenzyLeft: number, -- 대박 장사(생산 ×7) 남은 시간
@@ -283,16 +284,26 @@ local function onPlayerAdded(player: Player)
 	rebirthStat.Parent = stats
 	stats.Parent = player
 
-	local ok, state, savedAt = PlayerData.load(player)
+	local status, state, savedAt = PlayerData.load(player)
+	local ok = status == "ok"
 	if not player.Parent then
+		if ok then
+			task.spawn(PlayerData.release, player)
+		end
 		return
 	end
-	if not ok then
-		warn("[Main] 세이브를 못 불러와서 이번 접속은 저장하지 않습니다:", player.Name)
+	-- 세이브를 못 불러오면 들여보내지 않는다. 저장 안 되는 채로 놀다가 진행을 잃는 것보다 낫다.
+	if status == "locked" then
+		player:Kick("이전 서버에서 저장을 마무리하고 있어요. 잠시 후 다시 들어와 주세요. (Your save is still in use by another server. Please rejoin in a moment.)")
+		return
+	elseif not ok then
+		player:Kick("세이브를 불러오지 못했어요. 잠시 후 다시 들어와 주세요. (Couldn't load your save. Please rejoin in a moment.)")
+		return
 	end
 
 	local plot = Plots.claim(player)
 	if not plot then
+		task.spawn(PlayerData.release, player)
 		player:Kick("서버가 가득 찼어요. 다른 서버로 들어와 주세요. (Server full)")
 		return
 	end
@@ -425,12 +436,22 @@ end
 
 -- 지금 진행 중인 저장 수. 서버가 꺼질 때 이게 0이 될 때까지 기다린다.
 local savesInFlight = 0
-local function saveSession(player: Player, session: Session)
-	if session.canSave then
-		savesInFlight += 1
-		PlayerData.save(player, session.state)
-		savesInFlight -= 1
+local function saveSession(player: Player, session: Session, leaving: boolean?)
+	if session.lost then
+		return
 	end
+	savesInFlight += 1
+	if session.canSave then
+		local result = PlayerData.save(player, session.state, leaving)
+		if result == "lost" and not leaving then
+			-- 다른 서버가 이 세이브를 넘겨받았다. 여기서 더 놀면 진행이 저장되지 않으니 내보낸다.
+			session.lost = true
+			player:Kick("다른 서버에서 같은 계정으로 들어와서 이 서버는 닫았어요. (You joined from another server.)")
+		end
+	elseif leaving then
+		PlayerData.release(player) -- 저장은 안 하지만 잠금은 풀어 준다
+	end
+	savesInFlight -= 1
 end
 
 local function onPlayerRemoving(player: Player)
@@ -445,7 +466,7 @@ local function onPlayerRemoving(player: Player)
 	Plots.release(player)
 	task.spawn(refreshFriendBoosts)
 	if session then
-		saveSession(player, session)
+		saveSession(player, session, true)
 	end
 end
 
@@ -683,7 +704,7 @@ end)
 -- 마지막 사람이 나가면 서버가 바로 닫히므로, 이걸 기다리지 않으면 그 사람의 마지막 진행이 사라진다.
 game:BindToClose(function()
 	for player, session in sessions do
-		task.spawn(saveSession, player, session)
+		task.spawn(saveSession, player, session, true)
 	end
 	task.wait() -- 위에서 시작한 저장들이 숫자를 올릴 틈
 	local started = os.clock()
