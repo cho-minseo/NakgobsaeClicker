@@ -1857,6 +1857,20 @@ local missionLeft = 0
 local missionFolded = false
 local missionPhoneOpen = false
 
+-- 배경 음악 켜고 끄기 (Music.client가 내 플레이어 속성 MusicOff를 본다). PC는 미션 카드 위, 휴대폰은 왼쪽 버튼 줄 맨 아래.
+local musicFace = card({ Name = "MusicToggle", Size = UDim2.fromOffset(120, 36), Position = UDim2.new(0, 14, 1, -310), AnchorPoint = Vector2.new(0, 1), Depth = 4, Parent = gui })
+local musicHolder = musicFace.Parent :: Frame
+local musicButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 16, TextColor3 = C.ink, Text = "", Parent = musicFace })
+local function refreshMusicButton()
+	musicButton.Text = if player:GetAttribute("MusicOff") == true then T("음악 켜기", "Music on") else T("음악 끄기", "Music off")
+end
+refreshMusicButton()
+musicButton.MouseButton1Click:Connect(function()
+	player:SetAttribute("MusicOff", player:GetAttribute("MusicOff") ~= true)
+	refreshMusicButton()
+	playSfx("tap", 0.05)
+end)
+
 local function progressText(def, progress: number): string
 	if def.kind == "play" then
 		return string.format("%d/%d", math.floor(progress / 60), math.floor(def.target / 60)) .. T("분", " min")
@@ -1915,9 +1929,16 @@ local function layoutMissions()
 			-- 낙곱새 카드 · 황금 타이머 · (대박 장사 · 보물 띠) 위로
 			local top = if treasureChip.Visible then -232 elseif frenzyChip.Visible then -192 else -152
 			missionHolder.Position = UDim2.new(0, 14, 1, top)
-			missionHolder.Size = UDim2.fromOffset(MISSION_W, if missionFolded then 42 else 40 + 3 * ROW_H + 10 + 5)
+			local height = if missionFolded then 42 else 40 + 3 * ROW_H + 10 + 5
+			missionHolder.Size = UDim2.fromOffset(MISSION_W, height)
 			missionHolder.Visible = not decorating
+			scaleOf(musicHolder).Scale = 1
+			musicHolder.AnchorPoint = Vector2.new(0, 1)
+			musicHolder.Position = UDim2.new(0, 14, 1, top - height - 8)
+			musicHolder.Size = UDim2.fromOffset(120, 36)
+			musicButton.TextSize = 16
 		end
+		musicHolder.Visible = not decorating
 		for _, r in missionRows do
 			r.row.Visible = compact or not missionFolded
 		end
@@ -1935,6 +1956,13 @@ local function placeMissionToggle()
 		local passShown = Passes.double.id ~= 0
 		missionToggleHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 250 else 200) * s)
 		missionToggleHolder.Visible = compact == true and player:GetAttribute("Decorating") ~= true
+		if compact then
+			scaleOf(musicHolder).Scale = s
+			musicHolder.AnchorPoint = Vector2.new(0, 0.5)
+			musicHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 300 else 250) * s)
+			musicHolder.Size = UDim2.fromOffset(120, 42) -- 위 버튼들과 같은 크기
+			musicButton.TextSize = 18
+		end
 	end)
 end
 
