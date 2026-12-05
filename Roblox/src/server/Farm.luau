@@ -191,7 +191,33 @@ local function cropModel(it: FarmData.Item): Model
 		p.Parent = m
 		return p
 	end
-	if it.shape == "leek" then
+	local models = ServerStorage:FindFirstChild("FarmModels")
+	local name = if it.shape == "leek" then "Leek"
+		elseif it.shape == "bulb" then "Onion"
+		elseif it.shape == "cabbage" then "NapaCabbage"
+		elseif it.shape == "chili" then "ChiliPlant"
+		else "Perilla"
+	local template = models and models:FindFirstChild(name)
+	if template and template:IsA("MeshPart") then
+		local plant = template:Clone()
+		local size = plant.Size
+		-- 익었을 때 1.4배 커져도 지름 6.4의 빛 고리 안에 들어간다.
+		local scale = math.min(1, 4.4 / math.sqrt(size.X^2 + size.Z^2), 4.6 / size.Y)
+		plant.Size = size * scale
+		plant.CFrame = CFrame.new(0, plant.Size.Y / 2, 0)
+		if it.id == "golden_chili" then
+			local texture = plant:FindFirstChildWhichIsA("SurfaceAppearance")
+			if texture then texture:Destroy() end
+			plant.TextureID = ""
+			plant.Color = it.color
+			plant.Material = Enum.Material.Metal
+		end
+		plant.Anchored = true
+		plant.CanCollide = false
+		plant.CanQuery = false
+		plant.CanTouch = false
+		plant.Parent = m
+	elseif it.shape == "leek" then
 		add({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.2, 0.7, 0.7), CFrame = CFrame.new(0, 1.1, 0) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(240, 240, 225) })
 		for k = -1, 1 do
 			add({ Size = Vector3.new(0.35, 3, 0.35), CFrame = CFrame.new(k * 0.25, 3.5, 0) * CFrame.Angles(0, 0, math.rad(k * 12)) })
@@ -230,8 +256,21 @@ local function sproutModel(): Model
 	m.Name = "Sprout"
 	local stem = part({ Name = "Base", Size = Vector3.new(0.2, 0.9, 0.2), CFrame = CFrame.new(0, 0.45, 0), Color = COLORS.sprout, CanCollide = false, CanQuery = false, CanTouch = false })
 	stem.Parent = m
-	for _, side in { -1, 1 } do
-		part({ Size = Vector3.new(0.7, 0.1, 0.4), CFrame = CFrame.new(side * 0.35, 0.9, 0) * CFrame.Angles(0, 0, math.rad(side * -20)), Color = COLORS.sprout, CanCollide = false, CanQuery = false, CanTouch = false }).Parent = m
+	local models = ServerStorage:FindFirstChild("FarmModels")
+	local template = models and models:FindFirstChild("Sprout")
+	if template and template:IsA("MeshPart") then
+		local plant = template:Clone()
+		plant.CFrame = CFrame.new(0, plant.Size.Y / 2, 0)
+		plant.Anchored = true
+		plant.CanCollide = false
+		plant.CanQuery = false
+		plant.CanTouch = false
+		plant.Parent = m
+		stem.Transparency = 1
+	else
+		for _, side in { -1, 1 } do
+			part({ Shape = Enum.PartType.Ball, Size = Vector3.new(0.7, 0.17, 0.45), CFrame = CFrame.new(side * 0.35, 0.9, 0) * CFrame.Angles(0, 0, math.rad(side * -20)), Color = COLORS.sprout, CanCollide = false, CanQuery = false, CanTouch = false }).Parent = m
+		end
 	end
 	m.PrimaryPart = stem
 	return m
@@ -471,19 +510,46 @@ end
 -- 템플릿이 없을 때(다른 장소에서 열었을 때)를 위한 단순한 대체 모양
 local function fallbackAnimal(shape: string): Model
 	local m = Instance.new("Model")
-	local base = part({ Name = "Base", Size = Vector3.new(0.5, 0.2, 0.5), CFrame = CFrame.new(0, 0.1, 0), Transparency = 1, CanCollide = false })
-	base.Parent = m
+	local function add(name, size, position, color, rounded)
+		local p = part({
+			Name = name, Size = size, CFrame = CFrame.new(position), Color = color,
+			Shape = if rounded then Enum.PartType.Ball else Enum.PartType.Block,
+			CanCollide = false, CanQuery = false, CanTouch = false,
+		})
+		p.Parent = m
+		return p
+	end
+	local white = Color3.fromRGB(253, 246, 232)
+	local dark = Color3.fromRGB(58, 36, 24)
+	local pink = Color3.fromRGB(238, 156, 139)
+	local base = add("Base", Vector3.new(0.5, 0.2, 0.5), Vector3.new(0, 0.1, 0), white)
+	base.Transparency = 1
 	if shape == "cow" then
-		part({ Size = Vector3.new(3, 2.4, 5), CFrame = CFrame.new(0, 2.6, 0), Color = Color3.new(1, 1, 1), CanCollide = false }).Parent = m
-		part({ Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(0, 3.4, -3.2), Color = Color3.new(1, 1, 1), CanCollide = false }).Parent = m
+		add("Torso", Vector3.new(3.3, 2.5, 4.8), Vector3.new(0, 2.52, 0.32), white, true)
+		add("Head", Vector3.new(2, 1.95, 2.1), Vector3.new(0, 3.25, -2.13), white, true)
+		add("Muzzle", Vector3.new(1.73, 0.9, 0.84), Vector3.new(0, 2.99, -3), pink, true)
+		add("Udder", Vector3.new(1.45, 0.6, 1.5), Vector3.new(0, 1.45, 1.1), pink, true)
 		for _, x in { -1, 1 } do
-			for _, z in { -1.8, 1.8 } do
-				part({ Size = Vector3.new(0.8, 1.6, 0.8), CFrame = CFrame.new(x, 0.8, z), Color = Color3.new(1, 1, 1), CanCollide = false }).Parent = m
+			add("Ear", Vector3.new(0.92, 0.45, 0.55), Vector3.new(x * 1.15, 3.83, -2.13), dark, true)
+			add("Eye", Vector3.new(0.22, 0.26, 0.16), Vector3.new(x * 0.51, 3.54, -3), dark, true)
+			add("Patch", Vector3.new(0.45, 1.34, 1.45), Vector3.new(x * 1.46, 2.65, 0.31 * x), dark, true)
+			for _, z in { -1.2, 1.46 } do
+				add("Leg", Vector3.new(0.68, 1.45, 0.7), Vector3.new(x, 0.99, z), white)
+				add("Hoof", Vector3.new(0.73, 0.38, 0.76), Vector3.new(x, 0.22, z), dark)
 			end
 		end
 	else
-		part({ Shape = Enum.PartType.Ball, Size = Vector3.new(1.4, 1.4, 1.6), CFrame = CFrame.new(0, 1, 0), Color = Color3.new(1, 1, 1), CanCollide = false }).Parent = m
-		part({ Shape = Enum.PartType.Ball, Size = Vector3.new(0.9, 0.9, 0.9), CFrame = CFrame.new(0, 1.8, -0.5), Color = Color3.new(1, 1, 1), CanCollide = false }).Parent = m
+		local orange = Color3.fromRGB(230, 161, 50)
+		add("Torso", Vector3.new(1.32, 1.35, 1.5), Vector3.new(0, 0.99, 0.12), white, true)
+		add("Head", Vector3.new(0.94, 0.95, 0.91), Vector3.new(0, 1.64, -0.45), white, true)
+		add("Comb", Vector3.new(0.28, 0.43, 0.51), Vector3.new(0, 2.03, -0.43), Color3.fromRGB(214, 64, 36), true)
+		add("Beak", Vector3.new(0.38, 0.22, 0.36), Vector3.new(0, 1.59, -0.9), orange, true)
+		add("Tail", Vector3.new(0.69, 0.78, 0.64), Vector3.new(0, 1.25, 0.75), white, true)
+		for _, side in { -1, 1 } do
+			add("Eye", Vector3.new(0.17, 0.18, 0.13), Vector3.new(side * 0.24, 1.77, -0.8), dark, true)
+			add("Wing", Vector3.new(0.31, 0.66, 0.83), Vector3.new(side * 0.59, 1.02, 0.14), white, true)
+			add("Foot", Vector3.new(0.39, 0.19, 0.44), Vector3.new(side * 0.29, 0.12, -0.13), orange)
+		end
 	end
 	m.PrimaryPart = base
 	return m
@@ -491,30 +557,63 @@ end
 
 local function animalVisual(it: FarmData.Item): Model
 	local name = if it.shape == "cow" then "Cow" else "Chicken"
+	local variant = if it.id == "quail_egg" then "Quail" elseif it.id == "silkie_egg" then "Silkie" else nil
+	local special = variant and templates and templates:FindFirstChild(variant)
 	local template = templates and templates:FindFirstChild(name)
-	local m = if template then (template :: Model):Clone() else fallbackAnimal(it.shape)
+	local m: Model
+	local textured = special and special:IsA("MeshPart")
+	if textured then
+		m = Instance.new("Model")
+		m.Name = name
+		local base = part({
+			Name = "Base", Size = Vector3.new(0.5, 0.2, 0.5), CFrame = CFrame.new(0, 0.1, 0),
+			Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false,
+		})
+		base.Parent = m
+		m.PrimaryPart = base
+		local bird = (special :: MeshPart):Clone()
+		bird.Size = if variant == "Quail" then Vector3.new(1.36, 1.95, 1.9) else Vector3.new(1.42, 2.3, 1.96)
+		bird.CFrame = base.CFrame * CFrame.new(0, bird.Size.Y / 2, 0)
+		bird.Parent = m
+	elseif template and template:IsA("Model") and template.PrimaryPart then
+		m = template:Clone()
+	else
+		m = fallbackAnimal(it.shape)
+	end
 	m:ScaleTo(m:GetScale() * (it.scale or 1))
-	-- 종류마다 색을 바꾼다 (같은 모델을 다시 칠해 쓴다)
+	-- 같은 모양을 다시 칠하되 표정과 눈·부리, 소의 귀·발굽·젖통은 살린다.
 	for _, p in m:GetDescendants() do
-		if p:IsA("BasePart") and p.Name ~= "Base" then
+		if p:IsA("LuaSourceContainer") then
+			p:Destroy()
+		elseif p:IsA("BasePart") then
+			p.CanCollide = false
+			p.CanQuery = false
+			p.CanTouch = false
 			if p:IsA("UnionOperation") then
-				p.UsePartColor = true -- 합친 부품은 이걸 켜야 색이 바뀐다
+				p.UsePartColor = true
 			end
-			if it.id == "quail_egg" or it.id == "silkie_egg" or it.id == "golden_egg" then
+			if p.Name == "Base" or textured then
+				continue
+			end
+			if it.id == "butter" then
+				if p.Name:find("Ear") or p.Name:find("Hoof") then
+					p.Color = Color3.fromRGB(110, 66, 34)
+				elseif not (p.Name:find("Udder") or p.Name == "Eye" or p.Name == "Muzzle") then
+					p.Color = Color3.fromRGB(200, 142, 74)
+				end
+			elseif variant or it.id == "golden_egg" then
+				if p.Name == "Eye" or p.Name == "Beak" or p.Name == "Foot" then
+					continue
+				end
 				if p:IsA("MeshPart") then
+					local look = p:FindFirstChildWhichIsA("SurfaceAppearance")
+					if look then look:Destroy() end
 					p.TextureID = ""
 				end
 				p.Color = it.color
 				if it.id == "golden_egg" then
 					p.Material = Enum.Material.Metal
-					p.Reflectance = 0.25
-				end
-			elseif it.id == "butter" then
-				-- 누런 털, 귀·발굽만 짙은 갈색 (젖은 그대로)
-				if p.Name:find("Ear") or p.Name:find("Hoof") then
-					p.Color = Color3.fromRGB(110, 66, 34)
-				elseif p.Name ~= "Udder" then
-					p.Color = Color3.fromRGB(200, 142, 74)
+					p.Reflectance = 0.15
 				end
 			end
 		end

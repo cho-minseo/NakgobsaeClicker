@@ -167,16 +167,41 @@ local function ingredientModel(it: SeaData.Item): Model
 	end
 	-- 3D 모델(ServerStorage.SeaModels)이 있으면 그것을 쓴다. 원래 색과 가까우면 무늬를 살리고, 아니면 재료 색으로 칠한다.
 	local seaModels = ServerStorage:FindFirstChild("SeaModels")
-	local mesh = seaModels and seaModels:FindFirstChild(if it.shape == "crab" then "Crab" elseif it.shape == "octopus" then "Octopus" else "")
+	local name = if it.shape == "crab" then "Crab"
+		elseif it.shape == "octopus" then "Octopus"
+		elseif it.shape == "clam" then "Clam"
+		elseif it.shape == "shrimp" then "Shrimp"
+		elseif it.id == "silver_hairtail" then "Ribbonfish"
+		else "Monkfish"
+	local mesh = seaModels and seaModels:FindFirstChild(name)
 	if mesh and mesh:IsA("MeshPart") then
 		local p = mesh:Clone()
 		local base = p:GetAttribute("BaseColor")
 		local look = p:FindFirstChildWhichIsA("SurfaceAppearance")
 		local close = typeof(base) == "Color3" and math.abs(base.R - c.R) + math.abs(base.G - c.G) + math.abs(base.B - c.B) < 0.45
-		if look and not close then
-			look:Destroy()
+		local legacy = name == "Crab" or name == "Octopus"
+		if legacy then
+			if look and not close then
+				look:Destroy()
+			end
+		else
+			-- 생성기가 요청 상자보다 작게 만든 메시도 기존 줍기 크기에 맞춘다.
+			local size = p.Size
+			local span = if name == "Ribbonfish" then 2.35 elseif name == "Clam" then 1.9 else 2.05
+			p.Size = size * (span / math.max(size.X, size.Y, size.Z))
+			if it.id == "razor_clam" or it.id == "mussel" then
+				p.Size *= Vector3.new(0.72, 0.9, 1.15)
+			end
+			p.CFrame = CFrame.identity
+			if look then
+				look.Color = c
+			end
 		end
 		p.Color = c
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
 		p.Material = Enum.Material.SmoothPlastic
 		p.Parent = m
 	elseif it.shape == "octopus" then
@@ -613,19 +638,33 @@ local function jellyModel(): Model
 	light.Range = 10
 	light.Brightness = 1.2
 	light.Parent = bell
-	for k = 0, 5 do
-		local a = k / 6 * math.pi * 2
-		part({
-			Name = "Tentacle",
-			Size = Vector3.new(0.25, 3, 0.25),
-			CFrame = CFrame.new(math.cos(a) * 1.1, -2, math.sin(a) * 1.1),
-			Color = Color3.fromRGB(255, 180, 220),
-			Material = Enum.Material.Neon,
-			Transparency = 0.4,
-			CanCollide = false,
-			CanQuery = false,
-			CanTouch = false,
-		}).Parent = m
+	local models = ServerStorage:FindFirstChild("SeaModels")
+	local template = models and models:FindFirstChild("Jellyfish")
+	if template and template:IsA("MeshPart") then
+		local jelly = template:Clone()
+		jelly.Size = Vector3.new(4, 5.35, 4)
+		jelly.CFrame = bell.CFrame * CFrame.new(0, -0.95, 0)
+		jelly.Anchored = true
+		jelly.CanCollide = false
+		jelly.CanQuery = false
+		jelly.CanTouch = false
+		jelly.Parent = m
+		bell.Transparency = 1
+	else
+		for k = 0, 5 do
+			local a = k / 6 * math.pi * 2
+			part({
+				Name = "Tentacle",
+				Size = Vector3.new(0.25, 3, 0.25),
+				CFrame = CFrame.new(math.cos(a) * 1.1, -2, math.sin(a) * 1.1),
+				Color = Color3.fromRGB(255, 180, 220),
+				Material = Enum.Material.Neon,
+				Transparency = 0.4,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+			}).Parent = m
+		end
 	end
 	m.PrimaryPart = bell
 	return m
