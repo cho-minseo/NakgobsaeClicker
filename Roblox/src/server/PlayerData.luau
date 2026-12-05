@@ -94,6 +94,7 @@ local function serialize(state: Economy.State)
 		rebirths = state.rebirths,
 		runBaked = state.runBaked,
 		missions = state.missions,
+		musicOff = if state.musicOff then true else nil,
 		-- 꾸미기는 "id:x:z:r" 글자로 줄여서 저장한다
 		decor = (function()
 			local list = {}
@@ -149,6 +150,7 @@ local function deserialize(data): Economy.State
 			state.missions = { day = m.day, slots = slots, bonus = m.bonus == true }
 		end
 	end
+	state.musicOff = data.musicOff == true
 	state.speedLevel = math.clamp(math.floor(tonumber(data.speedLevel) or 0), 0, Economy.Speed.maxLevel)
 	for _, id in data.found or {} do
 		if SeaData.byId[id] or FarmData.byId[id] then

@@ -1865,9 +1865,12 @@ local function refreshMusicButton()
 	musicButton.Text = if player:GetAttribute("MusicOff") == true then T("음악 켜기", "Music on") else T("음악 끄기", "Music off")
 end
 refreshMusicButton()
+-- 서버가 저장해 둔 설정을 들어올 때 넣어 주므로 속성이 바뀔 때마다 글씨를 맞춘다
+player:GetAttributeChangedSignal("MusicOff"):Connect(refreshMusicButton)
 musicButton.MouseButton1Click:Connect(function()
-	player:SetAttribute("MusicOff", player:GetAttribute("MusicOff") ~= true)
-	refreshMusicButton()
+	local off = player:GetAttribute("MusicOff") ~= true
+	player:SetAttribute("MusicOff", off) -- 바로 반응하도록 내 화면에서 먼저 바꾸고
+	Remotes.Setting:FireServer("music", off) -- 서버에 저장을 부탁한다
 	playSfx("tap", 0.05)
 end)
 

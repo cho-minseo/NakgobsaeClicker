@@ -15,25 +15,40 @@ local STIR_SPEED = 1.6 -- 라디안/초 (약 4초에 한 바퀴)
 local ladles: { [Model]: { base: CFrame, center: Vector3 } } = {}
 local workers: { [Model]: { joints: { [Motor6D]: CFrame }, phase: number } } = {}
 local bulbFolders: { [Instance]: boolean } = {}
-local goldens: { [Model]: { base: CFrame, born: number } } = {}
+local goldens: { [Model]: { base: CFrame, born: number, phase: number, creature: boolean } } = {}
 local jellies: { [Model]: { base: CFrame, amp: number, speed: number, phase: number } } = {}
 local ripes: { [Model]: { base: CFrame, phase: number } } = {}
 local spins: { [Model]: { base: CFrame, speed: number } } = {}
 
 -- 서버에서 막 생긴 모델은 부품이 몇 프레임에 걸쳐 내려온다. 준비될 때까지 잠깐 기다렸다 붙인다.
+-- 멀리 있는 모델은 내가 가까이 갈 때까지 부품이 안 내려올 수도 있으니(스트리밍), 시간 제한 없이 부품이 들어올 때마다 다시 본다.
 local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
-	task.spawn(function()
-		for _ = 1, 50 do
-			if not model.Parent then
-				return
-			end
-			if ready() then
-				add()
-				return
-			end
-			task.wait(0.1)
+	if ready() then
+		add()
+		return
+	end
+	local connections: { RBXScriptConnection } = {}
+	local function stop()
+		for _, c in connections do
+			c:Disconnect()
 		end
-	end)
+		table.clear(connections)
+	end
+	local function check()
+		if not model.Parent then
+			stop()
+		elseif ready() then
+			stop()
+			add()
+		end
+	end
+	table.insert(connections, model.DescendantAdded:Connect(function()
+		task.defer(check)
+	end))
+	table.insert(connections, model.AncestryChanged:Connect(check))
+	if model:IsA("Model") then
+		table.insert(connections, model:GetPropertyChangedSignal("PrimaryPart"):Connect(check))
+	end
 end
 
 local function addLadle(model: Instance)
@@ -98,7 +113,7 @@ watch("GoldenSpin", function(m)
 		return (m :: Model).PrimaryPart ~= nil and m:FindFirstChild("Visual") ~= nil
 	end, function()
 		if m:IsA("Model") and m:HasTag("GoldenSpin") then
-			goldens[m] = { base = m:GetPivot(), born = os.clock() }
+			goldens[m] = { base = m:GetPivot(), born = os.clock(), phase = math.random() * math.pi * 2, creature = string.sub(m.Name, 1, 7) == "Pickup_" }
 		end
 	end)
 end, function(m)
@@ -220,8 +235,16 @@ RunService.RenderStepped:Connect(function(dt)
 		-- 처음엔 작게 톡 튀어나오고, 그다음 위아래로 둥실거리며 돈다.
 		local age = t - info.born
 		local pop = math.min(age / 0.35, 1)
-		local lift = (1 - (1 - pop) ^ 3) * 1 + math.sin(t * 2.4) * 0.6
-		model:PivotTo(info.base * CFrame.new(0, lift - 1, 0) * CFrame.Angles(0, t * 1.8, math.rad(12)))
+		local p = info.phase
+		if info.creature then
+			-- 바닥의 바다 재료(게·문어…): 저마다 다른 쪽을 보고, 두리번거리듯 천천히 좌우로 돌며 살짝 들썩인다
+			local bob = math.abs(math.sin(t * 2 + p)) * 0.3
+			model:PivotTo(info.base * CFrame.new(0, bob, 0) * CFrame.Angles(0, p + math.sin(t * 0.7 + p) * 0.8, 0))
+		else
+			-- 황금 낙곱새: 처음엔 작게 톡 튀어나오고, 그다음 위아래로 둥실거리며 돈다 (저마다 다른 각도에서 시작)
+			local lift = (1 - (1 - pop) ^ 3) * 1 + math.sin(t * 2.4 + p) * 0.6
+			model:PivotTo(info.base * CFrame.new(0, lift - 1, 0) * CFrame.Angles(0, t * 1.8 + p, math.rad(12)))
+		end
 	end
 
 	bulbTimer += dt

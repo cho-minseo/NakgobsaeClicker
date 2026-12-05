@@ -11,6 +11,7 @@ local NAMES = {
 	"Announce", -- 서버 → 모두: 광장 소식 ("plazaSpawned" / "plazaClaimed", 이름)
 	"Knock", -- 서버 → 맞은 사람: 뜰채에 밀려 날아갈 속도 (캐릭터는 각자 화면이 움직이므로 거기서 적용)
 	"Decor", -- 클라 → 서버: 꾸미기 ("place", id, x, z, r) / ("remove", 자리 key)
+	"Setting", -- 클라 → 서버: 저장해 둘 설정 ("music", 껐는지)
 }
 
 local folder = ReplicatedStorage:FindFirstChild("Remotes")

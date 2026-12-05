@@ -16,6 +16,7 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local Passes = require(Shared.Passes)
 local Farm = require(script.Parent.Farm)
 local Decor = require(script.Parent.Decor)
+local Leaderboard = require(script.Parent.Leaderboard)
 local Missions = require(Shared.Missions)
 
 local AUTOSAVE_INTERVAL = 60
@@ -274,6 +275,21 @@ Decor.init({
 	plotOf = Plots.of,
 })
 
+-- 명예의 전당 게시판: 광장 밖 잔디, 분수 뒤(30도, 반지름 45)에서 광장 가운데를 본다
+do
+	local a = math.rad(30)
+	local pos = Vector3.new(math.sin(a) * 45, 0.2, math.cos(a) * 45)
+	Leaderboard.init(workspace, CFrame.lookAt(pos, Vector3.new(0, 0.2, 0)), {
+		eachSaveable = function(fn)
+			for player, session in sessions do
+				if session.canSave and not session.lost then
+					fn(player, session.state.totalBaked)
+				end
+			end
+		end,
+	})
+end
+
 -- 게임 안에서 게임패스를 사면 바로 적용
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
 	local session = sessions[player]
@@ -384,6 +400,8 @@ local function onPlayerAdded(player: Player)
 	}
 	sessions[player] = session
 	ensureMissions(player, session)
+	-- 저장해 둔 음악 설정 (Music.client가 이 속성을 본다)
+	player:SetAttribute("MusicOff", state.musicOff == true)
 	-- 게임패스를 가졌는지 로블록스에 물어본다 (느려서 기다리지 않고 따로)
 	if Passes.double.id ~= 0 then
 		task.spawn(function()
@@ -662,6 +680,16 @@ if RunService:IsStudio() then
 		end)
 	end)
 end
+
+-- 설정 저장: 지금은 음악 끄기 하나
+Remotes.Setting.OnServerEvent:Connect(function(player, key, value)
+	local session = sessions[player]
+	if not session or key ~= "music" or type(value) ~= "boolean" then
+		return
+	end
+	session.state.musicOff = value
+	player:SetAttribute("MusicOff", value)
+end)
 
 Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 	local session = sessions[player]
