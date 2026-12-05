@@ -1111,7 +1111,7 @@ local function updateCarryBanner()
 		if danger then
 			carryBanner.BackgroundColor3 = C.red
 			carryBanner.TextColor3 = C.cream
-			carryBanner.Text = T("뺏길 수 있어요! 내 부지로  ", "Watch out! Bring it home  ") .. itemLabel(id)
+			carryBanner.Text = T("부지로 가져가요  ", "Bring it home  ") .. itemLabel(id)
 		else
 			carryBanner.BackgroundColor3 = C.cream
 			carryBanner.TextColor3 = C.ink
