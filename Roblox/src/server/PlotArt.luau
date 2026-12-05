@@ -86,9 +86,14 @@ end
 
 -- ---------------------------------------------------------------- 공사 터
 function PlotArt.constructionSite(parent: Instance, base: CFrame)
+	-- 칸마다 자재 위치를 좌우로 바꿔서 줄지어 놓여도 복사한 티가 덜 나게 한다.
+	local cell = math.floor(base.Position.X / 24 + 0.5) + math.floor(base.Position.Z / 22 + 0.5)
+	local f = if cell % 2 == 0 then 1 else -1
+
 	block(parent, base, "Dirt", Vector3.new(16, 0.2, 16), Vector3.new(0, 0.1, 0), C.dirt)
 	block(parent, base, "Foundation", Vector3.new(10.8, 0.28, 9.4), Vector3.new(0, 0.34, -0.7), C.stone)
-	block(parent, base, "FoundationInset", Vector3.new(9.7, 0.08, 8.3), Vector3.new(0, 0.52, -0.7), C.cream)
+	-- 콘크리트 기초 (밝은 크림색이면 멀리서 빈 얼음판처럼 보여서 회색으로)
+	block(parent, base, "FoundationInset", Vector3.new(9.7, 0.08, 8.3), Vector3.new(0, 0.52, -0.7), Color3.fromRGB(150, 146, 140)).Material = Enum.Material.Concrete
 
 	-- 크림색 가로대에 붉은 띠를 둘러 정면 작업 통로를 표시한다.
 	for _, section in {
@@ -98,7 +103,7 @@ function PlotArt.constructionSite(parent: Instance, base: CFrame)
 		local rail = base * CFrame.new(section[1], 0, section[2]) * CFrame.Angles(0, section[4], 0)
 		block(parent, rail, "LowerRail", Vector3.new(section[3], 0.28, 0.22), Vector3.new(0, 0.8, 0), C.wood)
 		block(parent, rail, "UpperRail", Vector3.new(section[3], 0.48, 0.26), Vector3.new(0, 1.65, 0), C.cream)
-		for _, offset in { -0.28, 0, 0.28 } do
+		for _, offset in (if section[3] > 10 then { -0.28, 0, 0.28 } else { 0 }) do
 			block(parent, rail, "RailStripe", Vector3.new(0.58, 0.48, 0.3), Vector3.new(section[3] * offset, 1.65, 0), C.red)
 		end
 	end
@@ -109,16 +114,26 @@ function PlotArt.constructionSite(parent: Instance, base: CFrame)
 		block(parent, base, "FencePost", Vector3.new(0.44, 2.12, 0.44), Vector3.new(post[1], 1.06, post[2]), C.woodDark)
 	end
 
-	-- 기초 위에 벽돌을 낮게 올리고 옆에 재단한 판자를 쌓는다.
+	-- 뒤쪽 모서리에 세우다 만 나무 골조: 키가 있어야 멀리서도 "짓는 중"으로 읽힌다.
+	local frame = base * CFrame.new(-f * 3.4, 0.56, -3.6)
+	for _, dx in { -1.8, 0, 1.8 } do
+		block(parent, frame, "FrameStud", Vector3.new(0.4, 5, 0.4), Vector3.new(dx, 2.5, 0), C.wood)
+	end
+	block(parent, frame, "FramePlate", Vector3.new(4, 0.4, 0.45), Vector3.new(0, 5.2, 0), C.woodDark)
+	block(parent, frame, "FrameNoggin", Vector3.new(4, 0.35, 0.4), Vector3.new(0, 2.6, 0), C.woodDark)
+
+	-- 자재 더미: 나무 받침 위에 큰 벽돌 두 층, 옆에 판자 묶음 (작으면 빨간 얼룩처럼 보여서 크게)
+	local pile = base * CFrame.new(f * 2.6, 0.56, -1.2)
+	block(parent, pile, "Pallet", Vector3.new(3.8, 0.35, 2.8), Vector3.new(0, 0.18, 0), C.wood)
 	for i = 0, 2 do
-		block(parent, base, "Brick", Vector3.new(1.12, 0.42, 0.85), Vector3.new(-4 + i * 1.2, 0.77, -2.8), C.red)
+		block(parent, pile, "Brick", Vector3.new(1.15, 0.6, 2.4), Vector3.new(-1.2 + i * 1.2, 0.65, 0), C.red)
 	end
 	for i = 0, 1 do
-		block(parent, base, "Brick", Vector3.new(1.12, 0.42, 0.85), Vector3.new(-3.4 + i * 1.2, 1.19, -2.8), C.red)
+		block(parent, pile, "Brick", Vector3.new(1.15, 0.6, 2.4), Vector3.new(-0.6 + i * 1.2, 1.25, 0), C.red)
 	end
 	for i = 0, 2 do
-		local plank = base * CFrame.new(2.9, 0.65 + i * 0.22, -2.2) * CFrame.Angles(0, math.rad(9 - i * 7), 0)
-		block(parent, plank, "Plank", Vector3.new(3.6, 0.22, 0.85), Vector3.zero, if i == 1 then C.woodDark else C.wood)
+		local plank = base * CFrame.new(f * 1.2, 0.72 + i * 0.3, 2.3) * CFrame.Angles(0, math.rad(9 - i * 7), 0)
+		block(parent, plank, "Plank", Vector3.new(5, 0.3, 1), Vector3.zero, if i == 1 then C.woodDark else C.wood)
 	end
 
 	for _, x in { -1.8, 1.8 } do
