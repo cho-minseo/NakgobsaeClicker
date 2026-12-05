@@ -14,6 +14,7 @@ local Economy = require(Shared.Economy)
 local HomeShop = require(script.Parent.HomeShop)
 local BuildingArt = require(script.Parent.BuildingArt)
 local PlazaArt = require(script.Parent.PlazaArt)
+local PlotArt = require(script.Parent.PlotArt)
 
 local Plots = {}
 
@@ -322,10 +323,14 @@ end
 local function buildBuilding(plot: Plot, i: number, stage: number, animate: boolean)
 	local slot = plot.slots[i]
 	slot:ClearAllChildren()
+	local info = GameData.buildings[i]
 	if stage <= 0 then
+		-- 주인 있는 부지의 빈 칸은 휑하지 않게 공사 터로 보여 준다
+		if plot.owner and info.id ~= HOME_ID then
+			PlotArt.constructionSite(slot, plot.origin * slotOffset(i))
+		end
 		return
 	end
-	local info = GameData.buildings[i]
 	if info.id == HOME_ID then
 		HomeShop.build(plot, stage, animate)
 		return
@@ -451,6 +456,11 @@ function Plots.claim(player: Player): Plot?
 			end
 			plot.model:SetAttribute("OwnerUserId", player.UserId)
 			player:SetAttribute("PlotIndex", plot.index)
+			-- 빈 칸마다 공사 터 (산 건물은 곧 refresh가 덮어쓴다)
+			for i in plot.slots do
+				plot.stages[i] = 0
+				buildBuilding(plot, i, 0, false)
+			end
 			return plot
 		end
 	end
@@ -471,8 +481,24 @@ function Plots.release(player: Player)
 				plot.slots[i]:ClearAllChildren()
 			end
 			HomeShop.build(plot, 0, false)
+			Plots.setRebirths(plot, 0)
 		end
 	end
+end
+
+-- 환생 꾸밈: 횟수가 바뀔 때마다 통째로 다시 만든다 (환생해도 남고, 주인이 나가면 치운다)
+function Plots.setRebirths(plot: Plot, rebirths: number)
+	local old = plot.model:FindFirstChild("RebirthArt")
+	if old then
+		old:Destroy()
+	end
+	if rebirths <= 0 then
+		return
+	end
+	local folder = Instance.new("Model")
+	folder.Name = "RebirthArt"
+	PlotArt.rebirth(folder, plot.origin, rebirths)
+	folder.Parent = plot.model
 end
 
 function Plots.of(player: Player): Plot?
