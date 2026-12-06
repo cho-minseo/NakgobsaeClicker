@@ -93,6 +93,7 @@ local function snapshot(session: Session)
 		runBaked = s.runBaked,
 		decor = s.decor,
 		missions = s.missions,
+		tutorialDone = s.tutorialDone == true,
 		missionLeft = Missions.secondsLeft(),
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
 		goldenIn = if session.goldenRemove then 0 else session.goldenTimer,
@@ -685,14 +686,19 @@ if RunService:IsStudio() then
 	end)
 end
 
--- 설정 저장: 지금은 음악 끄기 하나
+-- 설정 저장: 음악 끄기, 처음 해 보기 안내 끝냄
 Remotes.Setting.OnServerEvent:Connect(function(player, key, value)
 	local session = sessions[player]
-	if not session or key ~= "music" or type(value) ~= "boolean" then
+	if not session or type(value) ~= "boolean" then
 		return
 	end
-	session.state.musicOff = value
-	player:SetAttribute("MusicOff", value)
+	if key == "music" then
+		session.state.musicOff = value
+		player:SetAttribute("MusicOff", value)
+	elseif key == "tutorial" and value then
+		session.state.tutorialDone = true
+		sync(player, session)
+	end
 end)
 
 Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)

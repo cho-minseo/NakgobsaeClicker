@@ -203,6 +203,7 @@ end)
 local compact: boolean? = nil
 local uiScale = 1
 local toastTop = 16
+local toastShift = 0 -- 처음 해 보기 카드가 보이는 동안 알림 카드를 그만큼 아래로
 
 local function scaleOf(inst: Instance): UIScale
 	local s = inst:FindFirstChild("LayoutScale")
@@ -643,7 +644,7 @@ local function toast(title: string, sub: string, gold: boolean, duration: number
 	local holder = make("Frame", {
 		Name = "Toast",
 		Size = UDim2.fromOffset(380, 84),
-		Position = UDim2.new(0.5, 0, 0, toastTop + (slot - 1) * 92 * uiScale),
+		Position = UDim2.new(0.5, 0, 0, toastTop + toastShift + (slot - 1) * 92 * uiScale),
 		AnchorPoint = Vector2.new(0.5, 0),
 		BackgroundColor3 = if gold then Color3.fromRGB(244, 168, 20) else C.shadow,
 		Parent = gui,
@@ -852,16 +853,21 @@ for _, button in gui:GetDescendants() do
 	end
 end
 
--- ---------------------------------------------------------------- 처음 30초 안내
--- 건물이 하나도 없는 새 플레이어에게만 보인다 (저장에 따로 기록하지 않고 진행 상황으로 판단).
---  1) 냄비 위에 "눌러요!" 화살표
---  2) 자동 국자 살 돈이 모이면 상점을 열고 국자 줄을 반짝반짝
---  3) 첫 건물을 사면 한 번 칭찬하고 끝
+-- ---------------------------------------------------------------- 처음 해 보기 안내
+-- 처음 온 사람에게 위쪽 가운데 카드로 한 단계씩 알려 준다. 끝내거나 건너뛰면 저장해서 다시 안 나온다.
+--  1) 냄비 누르기: 냄비 위에 "눌러요!" 화살표, 자동 국자 값까지 모으기
+--  2) 자동 국자 사기: 상점을 열고 국자 줄을 반짝반짝
+--  3) 바다 다녀오기: 광장 동쪽 "바다 길" 문 위에 화살표 → 재료를 주워 내 부지로 가져오기
+-- 단계는 따로 저장하지 않고 진행 상황(돈·건물·도감)으로 정한다.
 local LADLE = 1
+local SEA_GATE = Vector3.new(31, 13, 0) -- Expedition의 광장 쪽 바다 길 문 (꼭대기 위)
+local SEA_X = 900 -- 이보다 동쪽이면 바다 지역 안
 local tutorialArrow: BillboardGui? = nil
+local gateArrow: BillboardGui? = nil
+local gateAnchor: Part? = nil
 local ladleGlow: UIStroke? = nil
-local tutorialDone = false
-local openedForTutorial = false
+local tutorialFinished = false -- 이번 접속에서 끝냄 (서버 답을 기다리지 않고 바로 숨긴다)
+local finishedAt = 0
 
 local function totalBuildings(): number
 	local n = 0
@@ -871,34 +877,100 @@ local function totalBuildings(): number
 	return n
 end
 
+local function bounce(billboard: BillboardGui, low: Vector3, high: Vector3)
+	billboard.StudsOffset = low
+	TweenService:Create(billboard, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { StudsOffset = high }):Play()
+end
+
+-- 머리 위 말풍선 + 빨간 ▼ (3D 말풍선은 ScreenGui 안에서는 안 그려져서 PlayerGui에 바로 둔다)
+-- below = true면 거꾸로: 빨간 ▲가 기준점을 위로 가리키고 말풍선은 그 아래 (기준점 위 하늘이 가려질 때)
+local function arrowBubble(name: string, adornee: BasePart, label: string, alwaysOnTop: boolean, below: boolean?): (BillboardGui, TextLabel)
+	local billboard = make("BillboardGui", {
+		Name = name,
+		Adornee = adornee,
+		Size = UDim2.fromOffset(200, 86),
+		AlwaysOnTop = alwaysOnTop,
+		LightInfluence = 0,
+		ResetOnSpawn = false,
+		Parent = player:WaitForChild("PlayerGui"),
+	})
+	local bubble = card({ Name = "Bubble", Size = UDim2.new(1, 0, 0, 48), Position = UDim2.fromOffset(0, if below then 38 else 0), Parent = billboard })
+	local labelText = text({ Parent = bubble, Font = TITLE_FONT, TextSize = 20, AlignX = Enum.TextXAlignment.Center, Text = label })
+	text({ Parent = billboard, Name = "Arrow", Size = UDim2.new(1, 0, 0, 36), Position = UDim2.fromOffset(0, if below then 0 else 46), Font = TITLE_FONT, TextSize = 34, Color = C.red, AlignX = Enum.TextXAlignment.Center, Text = if below then "▲" else "▼" })
+	if below then
+		-- 말풍선 전체를 기준점 아래로 내려 ▲ 끝이 기준점에 오게
+		billboard.SizeOffset = Vector2.new(0, -0.5)
+	end
+	return billboard, labelText
+end
+
 local function showArrow(pot: BasePart)
 	if tutorialArrow and tutorialArrow.Parent then
 		return
 	end
-	local billboard = make("BillboardGui", {
-		Name = "TutorialArrow",
-		Adornee = pot,
-		Size = UDim2.fromOffset(190, 86),
-		-- 천막(약 10칸 높이) 아래, 냄비 바로 위
-		StudsOffset = Vector3.new(0, 5.2, 0),
-		AlwaysOnTop = false,
-		LightInfluence = 0,
-		ResetOnSpawn = false,
-		-- 3D 말풍선은 ScreenGui 안에서는 안 그려진다. PlayerGui에 바로 둔다.
-		Parent = player:WaitForChild("PlayerGui"),
-	})
-	local bubble = card({ Name = "Bubble", Size = UDim2.new(1, 0, 0, 48), Parent = billboard })
-	text({ Parent = bubble, Font = TITLE_FONT, TextSize = 20, AlignX = Enum.TextXAlignment.Center, Text = T("냄비를 눌러요!", "Click the pot!") })
-	text({ Parent = billboard, Name = "Arrow", Size = UDim2.new(1, 0, 0, 36), Position = UDim2.fromOffset(0, 46), Font = TITLE_FONT, TextSize = 34, Color = C.red, AlignX = Enum.TextXAlignment.Center, Text = "▼" })
+	local billboard = arrowBubble("TutorialArrow", pot, T("냄비를 눌러요!", "Click the pot!"), false)
+	-- 천막(약 10칸 높이) 아래, 냄비 바로 위.
+	-- 휴대폰은 위쪽 가운데 낙곱새 카드가 냄비 위 하늘을 가려서 냄비에 더 붙여 띄운다.
+	if compact then
+		bounce(billboard, Vector3.new(0, 1.8, 0), Vector3.new(0, 2.4, 0))
+	else
+		bounce(billboard, Vector3.new(0, 5.2, 0), Vector3.new(0, 6.2, 0))
+	end
 	tutorialArrow = billboard
-	-- 위아래로 통통
-	TweenService:Create(billboard, TweenInfo.new(0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { StudsOffset = Vector3.new(0, 6.2, 0) }):Play()
 end
 
 local function hideArrow()
 	if tutorialArrow then
 		tutorialArrow:Destroy()
 		tutorialArrow = nil
+	end
+end
+
+local gateLabel: TextLabel? = nil
+local gateArrowCompact = false
+local function showGateArrow(distance: number)
+	-- 화면 종류가 바뀌면 화살표 모양도 바꿔야 하니 새로 만든다
+	if gateArrow and gateArrowCompact ~= (compact == true) then
+		gateArrow:Destroy()
+		gateArrow = nil
+	end
+	if not (gateArrow and gateArrow.Parent) then
+		if not gateAnchor then
+			-- 바다 길 문은 멀어서 아직 안 내려왔을 수 있다(스트리밍). 내 화면에만 보이는 투명 기준점을 둔다.
+			gateAnchor = make("Part", {
+				Name = "TutorialGateAnchor",
+				Anchored = true,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+				Transparency = 1,
+				Size = Vector3.new(1, 1, 1),
+				Position = SEA_GATE,
+				Parent = workspace,
+			})
+		end
+		-- 멀리서도 보이게 벽 너머로 그린다.
+		-- 휴대폰은 위쪽 가운데 낙곱새 카드가 멀리 있는 문 위 하늘을 가려서, 문 밑동을 ▲로 가리키고 말풍선은 그 아래에 둔다.
+		gateArrowCompact = compact == true
+		local anchor = gateAnchor :: Part
+		anchor.Position = if gateArrowCompact then SEA_GATE - Vector3.new(0, 11, 0) else SEA_GATE
+		gateArrow, gateLabel = arrowBubble("TutorialGateArrow", anchor, "", true, gateArrowCompact)
+		if gateArrowCompact then
+			bounce(gateArrow :: BillboardGui, Vector3.new(0, -1, 0), Vector3.new(0, 0, 0))
+		else
+			bounce(gateArrow :: BillboardGui, Vector3.new(0, 1, 0), Vector3.new(0, 2.5, 0))
+		end
+	end
+	if gateLabel then
+		gateLabel.Text = T("바다 길 · " .. math.floor(distance) .. "m", "Sea Road · " .. math.floor(distance) .. "m")
+	end
+end
+
+local function hideGateArrow()
+	if gateArrow then
+		gateArrow:Destroy()
+		gateArrow = nil
+		gateLabel = nil
 	end
 end
 
@@ -913,49 +985,159 @@ local function setLadleGlow(on: boolean)
 	end
 end
 
-local function updateTutorial()
-	if tutorialDone or not state then
-		return
+-- 단계 카드. PC는 위쪽 가운데(알림 카드 자리 바로 위, 보이는 동안 알림은 그 아래로 내려간다).
+-- 휴대폰은 위쪽 카드 아래가 바로 냄비 자리라 가리지 않게 아래쪽 가운데(조이스틱과 점프 버튼 사이)에 둔다.
+local GUIDE_H = 96
+local GUIDE_W = 400
+local guideHolder = make("Frame", { Name = "Guide", BackgroundTransparency = 1, Size = UDim2.fromOffset(GUIDE_W, GUIDE_H), AnchorPoint = Vector2.new(0.5, 0), Visible = false, Parent = gui })
+local guideScale = make("UIScale", { Parent = guideHolder })
+local guideFace = card({ Name = "Card", Size = UDim2.fromScale(1, 1), Depth = 5, Parent = guideHolder })
+local guideStep = text({ Parent = guideFace, Size = UDim2.new(1, -120, 0, 20), Position = UDim2.fromOffset(16, 8), TextSize = 14, Color = C.inkSoft })
+local guideTitle = text({ Parent = guideFace, Size = UDim2.new(1, -32, 0, 32), Position = UDim2.fromOffset(16, 28), Font = TITLE_FONT, TextSize = 24 })
+local guideSub = text({ Parent = guideFace, Size = UDim2.new(1, -32, 0, 22), Position = UDim2.fromOffset(16, 60), TextSize = 15, Color = C.inkSoft })
+local skipButton = make("TextButton", {
+	Name = "Skip",
+	Size = UDim2.fromOffset(92, 26),
+	Position = UDim2.new(1, -10, 0, 8),
+	AnchorPoint = Vector2.new(1, 0),
+	BackgroundColor3 = C.creamDark,
+	FontFace = BODY_FONT,
+	TextSize = 14,
+	TextColor3 = C.inkSoft,
+	Text = T("건너뛰기", "Skip"),
+	AutoButtonColor = true,
+	Parent = guideFace,
+}, { corner(10) })
+
+local guideShown = false
+local storeOpenedByGuide = false
+local function setGuide(step: number?, title: string?, sub: string?)
+	local show = step ~= nil
+	if show then
+		guideStep.Text = T("처음 해 보기 · " .. step .. "/3", "Getting started · " .. step .. "/3")
+		guideTitle.Text = title or ""
+		guideSub.Text = sub or ""
 	end
-	if (state.rebirths or 0) > 0 then
-		tutorialDone = true
-		hideArrow()
-		setLadleGlow(false)
-		return
-	end
-	if totalBuildings() > 0 then
-		tutorialDone = true
-		hideArrow()
-		setLadleGlow(false)
-		if openedForTutorial or state.totalBaked < 1000 then
-			-- 이번 접속에서 첫 건물을 산 새 플레이어에게만
-			toast(T("국자가 대신 저어 줘요!", "The ladle stirs for you!"), T("건물을 모아 내 가게를 키워 봐요", "Collect buildings to grow your shop"), true, 4)
+	if compact then
+		guideHolder.AnchorPoint = Vector2.new(0.5, 1)
+		-- 상점이 열려 있으면 오른쪽을 상점이 덮으니, 왼쪽 버튼 줄과 상점 사이 빈 곳 가운데로
+		local x = gui.AbsoluteSize.X / 2
+		if storeOpen then
+			local left = toggleHolder.AbsolutePosition.X + toggleHolder.AbsoluteSize.X
+			local right = gui.AbsoluteSize.X - 10 - 340 * 0.85
+			if right - left >= GUIDE_W * uiScale then
+				x = (left + right) / 2
+			end
 		end
+		guideHolder.Position = UDim2.new(0, x, 1, -14)
+	else
+		guideHolder.AnchorPoint = Vector2.new(0.5, 0)
+		guideHolder.Position = UDim2.new(0.5, 0, 0, toastTop)
+	end
+	guideScale.Scale = uiScale
+	-- PC에서 보이는 동안 알림 카드가 겹치지 않게 그 아래부터 띄운다
+	toastShift = if show and not compact then (GUIDE_H + 8) * uiScale else 0
+	if show ~= guideShown then
+		guideShown = show
+		guideHolder.Visible = show
+		if show then
+			guideScale.Scale = 0.6 * uiScale
+			TweenService:Create(guideScale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = uiScale }):Play()
+		end
+	end
+end
+
+local function clearTutorial()
+	hideArrow()
+	hideGateArrow()
+	setLadleGlow(false)
+	setGuide(nil)
+end
+
+local function finishTutorial(skipped: boolean)
+	if tutorialFinished then
+		return
+	end
+	tutorialFinished = true
+	finishedAt = os.clock()
+	clearTutorial()
+	Remotes.Setting:FireServer("tutorial", true)
+	if not skipped then
+		toast(T("준비 끝!", "You're all set!"), T("건물을 모으고 재료를 날라 가게를 키워 봐요", "Grow your shop with buildings and ingredients"), true, 4.5)
+	end
+end
+
+skipButton.MouseButton1Click:Connect(function()
+	finishTutorial(true)
+end)
+
+local function updateTutorial()
+	if not state then
+		return
+	end
+	-- Studio의 "처음부터" 테스트(DebugFresh)로 다시 0이 되면 안내도 다시 보이게 (서버가 받았을 시간은 넉넉히 둔다)
+	if tutorialFinished and not state.tutorialDone and os.clock() - finishedAt > 3 and totalBuildings() == 0 and next(state.found or {}) == nil then
+		tutorialFinished = false
+	end
+	if tutorialFinished or state.tutorialDone then
+		clearTutorial()
+		return
+	end
+	if next(state.found or {}) ~= nil then
+		-- 재료를 처음 가져왔다 = 마지막 단계까지 끝
+		finishTutorial(false)
 		return
 	end
 	local pot = myPot()
 	local ladleCost = Economy.buildingCost(LADLE, 0, 1)
-	if cookiesShown >= ladleCost then
-		hideArrow()
-		setLadleGlow(true)
-		if not storeOpen then
-			openedForTutorial = true
-			setStoreOpen(true)
-		end
-	else
+	if totalBuildings() == 0 and cookiesShown < ladleCost then
+		hideGateArrow()
 		setLadleGlow(false)
 		if pot then
 			showArrow(pot)
+		end
+		setGuide(1, T("냄비를 눌러 낙곱새를 만들어요", "Click the pot to cook stew"),
+			T("자동 국자 값까지 모아 봐요  " .. Format.number(math.floor(cookiesShown)) .. " / " .. Format.number(ladleCost), "Save up for an auto ladle  " .. Format.number(math.floor(cookiesShown)) .. " / " .. Format.number(ladleCost)))
+	elseif totalBuildings() == 0 then
+		hideArrow()
+		hideGateArrow()
+		setLadleGlow(true)
+		if not storeOpen then
+			setStoreOpen(true)
+			storeOpenedByGuide = true
+		end
+		setGuide(2, T("상점에서 자동 국자를 사요", "Buy an auto ladle in the shop"), T("국자가 대신 저어서 가만히 있어도 낙곱새가 쌓여요", "It stirs for you, so stew piles up on its own"))
+	else
+		hideArrow()
+		setLadleGlow(false)
+		-- 휴대폰에서 안내가 열어 준 상점은 국자를 사면 다시 닫는다 (화면을 거의 덮어서 바다 가는 길이 안 보인다)
+		if storeOpenedByGuide then
+			storeOpenedByGuide = false
+			if compact and storeOpen then
+				setStoreOpen(false)
+			end
+		end
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local inSea = root ~= nil and root.Position.X > SEA_X
+		local carrying = player:GetAttribute("Carrying") ~= nil
+		if carrying then
+			hideGateArrow()
+			setGuide(3, T("재료를 들고 내 부지로 돌아가요", "Carry it back to your plot"), T("내 부지에 들어가면 바로 낙곱새로 바뀌어요", "It turns into stew as soon as you're home"))
+		elseif inSea then
+			hideGateArrow()
+			setGuide(3, T("재료 가까이 가서 \"줍기\"를 눌러요", "Walk up to an ingredient and press \"Pick up\""), T("빙글빙글 도는 게 재료예요. 해파리와 덫은 피해요!", "The spinning things are ingredients. Avoid jellyfish and traps!"))
+		else
+			if root then
+				showGateArrow((root.Position - SEA_GATE).Magnitude)
+			end
+			setGuide(3, T("바다에서 재료를 가져와요", "Fetch an ingredient from the sea"), T("광장 동쪽 \"바다 길\" 문으로 가요", "Head to the \"Sea Road\" gate east of the plaza"))
 		end
 	end
 end
 
 task.spawn(function()
 	while true do
-		-- 건물이 다시 0개가 되는 건 Studio의 "처음부터" 테스트뿐이지만, 그때도 안내가 다시 보이게
-		if tutorialDone and state and totalBuildings() == 0 then
-			tutorialDone = false
-		end
 		updateTutorial()
 		task.wait(0.25)
 	end

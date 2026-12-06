@@ -19,6 +19,7 @@ export type State = {
 	decor: { { id: string, x: number, z: number, r: number } }, -- 내 부지 꾸미기 (환생해도 남는다)
 	missions: any?, -- 일일 미션 (Missions.State). 서버가 날짜를 보고 채운다.
 	musicOff: boolean?, -- 배경 음악을 껐는지 (다시 들어와도 그대로)
+	tutorialDone: boolean?, -- 처음 해 보기 안내를 끝냈거나 건너뛰었는지
 }
 
 export type Production = {

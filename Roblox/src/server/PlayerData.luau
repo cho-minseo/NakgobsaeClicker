@@ -95,6 +95,7 @@ local function serialize(state: Economy.State)
 		runBaked = state.runBaked,
 		missions = state.missions,
 		musicOff = if state.musicOff then true else nil,
+		tutorialDone = if state.tutorialDone then true else nil,
 		-- 꾸미기는 "id:x:z:r" 글자로 줄여서 저장한다
 		decor = (function()
 			local list = {}
@@ -157,6 +158,8 @@ local function deserialize(data): Economy.State
 			state.found[id] = true
 		end
 	end
+	-- 안내가 생기기 전부터 하던 사람(환생했거나, 재료를 가져와 봤거나, 많이 번 사람)은 안내를 다시 보여 주지 않는다
+	state.tutorialDone = data.tutorialDone == true or state.rebirths > 0 or next(state.found) ~= nil or state.totalBaked >= 1e5
 	return state
 end
 
