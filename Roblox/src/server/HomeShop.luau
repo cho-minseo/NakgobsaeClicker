@@ -7,6 +7,9 @@
 -- 모든 좌표는 평상 기준(bench CFrame). -Z가 손님(광장) 쪽, +Z가 가게 안쪽.
 local CollectionService = game:GetService("CollectionService")
 local TweenService = game:GetService("TweenService")
+local ServerStorage = game:GetService("ServerStorage")
+
+local LADLE_LENGTH = 6.2 -- 국자 전체 길이 (손잡이 끝 ~ 국자 머리)
 
 local HomeShop = {}
 
@@ -43,28 +46,60 @@ local function ladle(folder: Model, pot: BasePart)
 		local box, size = visual:GetBoundingBox()
 		top = box.Position + Vector3.new(0, size.Y / 2 - 0.6, 0) -- 국물 높이쯤
 	end
-	local handle = part(folder, {
-		Name = "Handle",
-		Size = Vector3.new(0.35, 6, 0.35),
-		-- 국자 머리가 국물에 살짝 잠기게: 손잡이 가운데를 국물 위 2.4칸, 바깥쪽 1.4칸에
-		CFrame = CFrame.new(top + Vector3.new(1.4, 2.4, 0)) * CFrame.Angles(0, 0, math.rad(25)),
-		Color = C.steel,
-		Material = Enum.Material.Metal,
-		CanCollide = false,
-	})
-	local bowl = part(folder, {
-		Name = "Bowl",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(1.4, 1.4, 1.4),
-		CFrame = handle.CFrame * CFrame.new(0, -3, 0),
-		Color = C.steel,
-		Material = Enum.Material.Metal,
-		CanCollide = false,
-	})
 	local spin = Instance.new("Model")
 	spin.Name = "StirLadle"
-	handle.Parent = spin
-	bowl.Parent = spin
+	local at = CFrame.new(top + Vector3.new(1.4, 2.53, 0)) * CFrame.Angles(0, 0, math.rad(25))
+
+	-- ServerStorage.LadleModel(메시 국자)이 있으면 그걸 쓴다. 약속: 손잡이가 +Y(위), 국자 머리가 아래, 머리 오목한 쪽이 +X.
+	local template = ServerStorage:FindFirstChild("LadleModel")
+	if template and template:IsA("Model") then
+		local copy = template:Clone()
+		local _, size = copy:GetBoundingBox()
+		copy:ScaleTo(copy:GetScale() * LADLE_LENGTH / math.max(size.Y, 0.1))
+		local box = copy:GetBoundingBox()
+		copy:PivotTo(at * box:ToObjectSpace(copy:GetPivot())) -- 상자 가운데를 국자 자리(at)에 맞춘다
+		local first: BasePart? = nil
+		for _, d in copy:GetDescendants() do
+			if d:IsA("BasePart") then
+				d.Anchored = true
+				d.CanCollide = false
+				d.CanQuery = false
+				d.CanTouch = false
+				d.Parent = spin
+				first = first or d
+			end
+		end
+		copy:Destroy()
+		if first then
+			spin.PrimaryPart = first
+			spin:SetAttribute("Center", top)
+			spin.Parent = folder
+			CollectionService:AddTag(spin, "StirLadle")
+			return
+		end
+	end
+	local function piece(name, size, cf, color, material, shape)
+		return part(spin, {
+			Name = name, Size = size, CFrame = cf, Color = color, Material = material, Shape = shape,
+			CanCollide = false, CanQuery = false, CanTouch = false,
+		})
+	end
+	local ball = Enum.PartType.Ball
+	local cylinder = Enum.PartType.Cylinder
+	local vertical = CFrame.Angles(0, 0, math.pi / 2)
+	local handle = piece("Handle", Vector3.new(4.85, 0.22, 0.22), at * vertical, C.steel, Enum.Material.Metal, cylinder)
+	piece("WoodGrip", Vector3.new(1.76, 0.40, 0.38), at * CFrame.new(0, 2.02, 0) * vertical, C.woodDark, Enum.Material.Wood, cylinder)
+	piece("Ferrule", Vector3.new(0.24, 0.41, 0.39), at * CFrame.new(0, 1.22, 0) * vertical, C.steel, Enum.Material.Metal, cylinder)
+	local scoop = CFrame.new(at:PointToWorldSpace(Vector3.new(0, -2.56, 0))) * CFrame.Angles(math.rad(11), 0, math.rad(13))
+	piece("Bowl", Vector3.new(1.69, 0.51, 1.47), scoop, Color3.fromRGB(136, 151, 160), Enum.Material.Metal, ball)
+	piece("BowlInterior", Vector3.new(1.38, 0.13, 1.20), scoop * CFrame.new(0, 0.17, 0), Color3.fromRGB(105, 119, 131), Enum.Material.Metal, ball)
+	for i = 0, 11 do
+		local a = i * math.pi / 6
+		local b = a + math.pi / 6
+		local p = scoop:PointToWorldSpace(Vector3.new(0.77 * math.cos(a), 0.22, 0.66 * math.sin(a)))
+		local q = scoop:PointToWorldSpace(Vector3.new(0.77 * math.cos(b), 0.22, 0.66 * math.sin(b)))
+		piece("RolledRim", Vector3.new(0.11, 0.11, (q - p).Magnitude + 0.09), CFrame.lookAt((p + q) / 2, q), C.steel, Enum.Material.Metal, ball)
+	end
 	spin.PrimaryPart = handle
 	spin:SetAttribute("Center", top)
 	spin.Parent = folder
@@ -226,7 +261,8 @@ function HomeShop.build(plot, stage: number, animate: boolean)
 		for _, p in layers[stage]:GetDescendants() do
 			if p:IsA("BasePart") then
 				local goal = p.CFrame
-				p.CFrame = goal * CFrame.new(0, 12, 0)
+				-- 세상 기준 위에서 떨어진다 (부품 기준 위는 눕혀 만든 원통에선 옆·아래라 땅속에서 올라오게 된다)
+				p.CFrame = goal + Vector3.new(0, 12, 0)
 				TweenService:Create(p, TweenInfo.new(0.6, Enum.EasingStyle.Bounce, Enum.EasingDirection.Out), { CFrame = goal }):Play()
 			end
 		end

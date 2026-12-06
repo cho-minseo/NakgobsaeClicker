@@ -22,7 +22,7 @@ local spins: { [Model]: { base: CFrame, speed: number } } = {}
 
 -- 서버에서 막 생긴 모델은 부품이 몇 프레임에 걸쳐 내려온다. 준비될 때까지 잠깐 기다렸다 붙인다.
 -- 멀리 있는 모델은 내가 가까이 갈 때까지 부품이 안 내려올 수도 있으니(스트리밍), 시간 제한 없이 부품이 들어올 때마다 다시 본다.
-local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
+local function whenReady(model: Instance, ready: () -> boolean, add: () -> (), attribute: string?)
 	if ready() then
 		add()
 		return
@@ -46,6 +46,9 @@ local function whenReady(model: Instance, ready: () -> boolean, add: () -> ())
 		task.defer(check)
 	end))
 	table.insert(connections, model.AncestryChanged:Connect(check))
+	if attribute then
+		table.insert(connections, model:GetAttributeChangedSignal(attribute):Connect(check))
+	end
 	if model:IsA("Model") then
 		table.insert(connections, model:GetPropertyChangedSignal("PrimaryPart"):Connect(check))
 	end
@@ -86,10 +89,15 @@ end
 
 watch("StirLadle", function(m)
 	whenReady(m, function()
-		return (m :: Model).PrimaryPart ~= nil and #m:GetChildren() >= 2
+		return m:IsA("Model") and m.PrimaryPart ~= nil and typeof(m:GetAttribute("Center")) == "Vector3"
 	end, function()
-		addLadle(m)
-	end)
+		-- 처음 살 때 국자가 떨어지는 연출(0.6초)이 끝난 뒤 자리를 기억한다 (도중에 기억하면 엉뚱한 데서 휘젓는다)
+		task.delay(0.9, function()
+			if m.Parent and m:HasTag("StirLadle") then
+				addLadle(m)
+			end
+		end)
+	end, "Center")
 end, function(m)
 	ladles[m :: Model] = nil
 end)

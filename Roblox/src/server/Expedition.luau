@@ -152,12 +152,42 @@ local function humanoidOf(player: Player): Humanoid?
 end
 
 -- ---------------------------------------------------------------- 재료 모양 (파트로 만든 작은 해산물)
+-- Ball은 축 길이가 달라도 구로 보인다. 납작한 껍데기와 긴 다리는 타원체로 그린다.
+local function seaArtPart(props): Part
+	local p = part(props)
+	if props.Shape == Enum.PartType.Ball then
+		p.Shape = Enum.PartType.Block
+		p.Size = props.Size
+		local sphere = Instance.new("SpecialMesh")
+		sphere.MeshType = Enum.MeshType.Sphere
+		sphere.Parent = p
+	end
+	return p
+end
+
+-- Creator Store 템플릿은 크기를 맞춰 복제하고, 비어 있으면 기존 모양을 쓴다.
+local function seaStoreVisual(name: string, at: CFrame, span: number, ground: boolean): Model?
+	local models = ServerStorage:FindFirstChild("SeaModels")
+	local template = models and models:FindFirstChild(name)
+	if not template or not template:IsA("Model") or not template:FindFirstChildWhichIsA("BasePart") then
+		return nil
+	end
+	local clone = template:Clone()
+	local _, size = clone:GetBoundingBox()
+	local dimension = if ground then size.Y else math.max(size.X, size.Y, size.Z)
+	clone:ScaleTo(clone:GetScale() * span / dimension)
+	local box, bounds = clone:GetBoundingBox()
+	local lift = if ground then bounds.Y / 2 else 0
+	clone:PivotTo(at * CFrame.new(0, lift, 0) * CFrame.new(clone:GetPivot().Position - box.Position))
+	return clone
+end
+
 local function ingredientModel(it: SeaData.Item): Model
 	local m = Instance.new("Model")
 	m.Name = "Visual"
 	local c = it.color
 	local function add(props)
-		local p = part(props)
+		local p = seaArtPart(props)
 		p.CanCollide = false
 		p.CanQuery = false
 		p.CanTouch = false
@@ -167,40 +197,140 @@ local function ingredientModel(it: SeaData.Item): Model
 	end
 	-- 3D 모델(ServerStorage.SeaModels)이 있으면 그것을 쓴다. 원래 색과 가까우면 무늬를 살리고, 아니면 재료 색으로 칠한다.
 	local seaModels = ServerStorage:FindFirstChild("SeaModels")
-	local mesh = seaModels and seaModels:FindFirstChild(if it.shape == "crab" then "Crab" elseif it.shape == "octopus" then "Octopus" else "")
-	if mesh and mesh:IsA("MeshPart") then
+	local name = if it.id == "rock_octopus" or it.id == "giant_octopus" or it.id == "golden_giant_octopus" then "Octopus"
+		elseif it.shape == "octopus" then ""
+		elseif it.shape == "clam" then "Clam"
+		elseif it.id == "silver_hairtail" then "Ribbonfish"
+		else "Monkfish"
+	local mesh = seaModels and seaModels:FindFirstChild(name)
+	local dark = Color3.fromRGB(39, 27, 37)
+	local light = Color3.fromRGB(255, 242, 220)
+	local function oval(name, size, cf, color)
+		return add({ Name = name, Shape = Enum.PartType.Ball, Size = size, CFrame = cf, Color = color })
+	end
+	local function limb(name, a, b, width, color)
+		return oval(name, Vector3.new(width, width, (b - a).Magnitude + width * 0.65), CFrame.lookAt((a + b) / 2, b), color)
+	end
+	local function eye(at)
+		oval("Eye", Vector3.new(0.24, 0.29, 0.2), at, dark)
+		oval("EyeGlint", Vector3.new(0.069, 0.073, 0.04), at * CFrame.new(-0.035, 0.065, -0.09), light)
+	end
+	local storeName = if it.id == "baby_octopus" or it.id == "webfoot_octopus" then "StoreOctopus"
+		elseif it.id == "clam" then "StoreClam"
+		else nil
+	local store = storeName and seaStoreVisual(storeName, CFrame.identity, if storeName == "StoreOctopus" then 2.46 else 1.81, false)
+	if store then
+		for _, p in store:GetChildren() do
+			if p:IsA("BasePart") then
+				if storeName == "StoreClam" then
+					p.Color = c:Lerp(light, 0.46)
+				end
+				p.Parent = m
+			end
+		end
+		store:Destroy()
+	elseif it.shape == "crab" then
+		local underside = c:Lerp(light, 0.62)
+		local tip = c:Lerp(dark, 0.39)
+		oval("Shell", Vector3.new(1.78, 0.67, 1.23), CFrame.identity, c)
+		oval("CreamBelly", Vector3.new(1.62, 0.4, 1.12), CFrame.new(0, -0.14, 0.015), underside)
+		for _, side in { -1, 1 } do
+			for k = 0, 2 do
+				local z = -0.15 + k * 0.34
+				local knee = Vector3.new(side * (1.05 + k * 0.035), -0.04, z + 0.09)
+				limb("Leg", Vector3.new(side * 0.69, -0.11, z), knee, 0.19, underside)
+				limb("LegTip", knee, Vector3.new(side * 1.37, -0.28, z - 0.07), 0.15, c)
+			end
+			local claw = Vector3.new(side * 0.97, 0.2 + side * 0.07, -0.58)
+			limb("ClawArm", Vector3.new(side * 0.63, -0.01, -0.34), claw, 0.25, underside)
+			oval("Claw", Vector3.new(0.49, 0.44, 0.46), CFrame.new(claw), c)
+			limb("OuterPincer", claw + Vector3.new(side * 0.12, 0.07, -0.10), claw + Vector3.new(side * 0.12, 0.34, -0.22), 0.23, tip)
+			limb("InnerPincer", claw + Vector3.new(-side * 0.10, 0.05, -0.12), claw + Vector3.new(-side * 0.13, 0.23, -0.28), 0.17, c)
+			local pupil = Vector3.new(side * 0.29, 0.53, -0.49)
+			limb("EyeStalk", Vector3.new(side * 0.24, 0.14, -0.43), pupil, 0.15, underside)
+			eye(CFrame.new(pupil))
+		end
+	elseif it.shape == "shrimp" then
+		local belly = c:Lerp(light, 0.65)
+		oval("Head", Vector3.new(0.89, 0.88, 0.8), CFrame.new(0, 0.15, -0.55), c)
+		for i = 0, 4 do
+			local t = i / 4
+			local turn = CFrame.new(0, 0.22 - t^2 * 0.57, -0.18 + t * 0.92) * CFrame.Angles(t * 0.7, 0, 0)
+			local width = 0.91 - t * 0.42
+			oval("ShellSegment", Vector3.new(width, width * 0.87, 0.53 - t * 0.15), turn, c:Lerp(light, 0.07 + i % 2 * 0.10))
+			oval("BellySegment", Vector3.new(width * 0.77, width * 0.44, 0.38), turn * CFrame.new(0, -width * 0.27, 0), belly)
+		end
+		for _, side in { -1, 1 } do
+			eye(CFrame.new(side * 0.24, 0.32, -0.89))
+			local bend = Vector3.new(side * 0.31, 0.93, -0.67)
+			limb("Antenna", Vector3.new(side * 0.16, 0.48, -0.70), bend, 0.075, c)
+			limb("AntennaTip", bend, Vector3.new(side * 0.46, 0.91, -0.54), 0.06, c)
+			for i = 0, 2 do
+				local z = -0.42 + i * 0.32
+				limb("WalkingLeg", Vector3.new(side * 0.25, -0.11, z), Vector3.new(side * 0.42, -0.46, z - 0.09), 0.12, belly)
+			end
+			local fan = CFrame.new(side * 0.15, -0.44, 0.93) * CFrame.Angles(0.35, side * 0.5, 0)
+			oval("TailFan", Vector3.new(0.32, 0.15, 0.51), fan, c)
+		end
+	elseif it.id == "clam" or it.id == "golden_clam" then
+		local dark = c:Lerp(Color3.fromRGB(100, 66, 50), 0.35)
+		local pearl = c:Lerp(Color3.fromRGB(255, 248, 227), 0.57)
+		add({ Name = "ShellBase", Shape = Enum.PartType.Ball, Size = Vector3.new(1.65, 0.47, 1.38), Color = dark })
+		add({ Name = "ShellLip", Shape = Enum.PartType.Ball, Size = Vector3.new(1.77, 0.21, 1.41), CFrame = CFrame.new(0, 0.12, -0.025), Color = pearl })
+		add({ Name = "ShellTop", Shape = Enum.PartType.Ball, Size = Vector3.new(1.67, 0.54, 1.39), CFrame = CFrame.new(0, 0.24, 0), Color = c })
+		for i = -2, 2 do
+			local ridge = CFrame.new(0, 0.4, 0.37) * CFrame.Angles(0, i * 0.28, 0) * CFrame.new(0, 0, -0.37)
+			add({ Name = "ShellRidge", Shape = Enum.PartType.Ball, Size = Vector3.new(0.13, 0.16, 0.83), CFrame = ridge, Color = if i % 2 == 0 then pearl else c:Lerp(pearl, 0.45) })
+		end
+	elseif mesh and mesh:IsA("MeshPart") then
 		local p = mesh:Clone()
 		local base = p:GetAttribute("BaseColor")
 		local look = p:FindFirstChildWhichIsA("SurfaceAppearance")
 		local close = typeof(base) == "Color3" and math.abs(base.R - c.R) + math.abs(base.G - c.G) + math.abs(base.B - c.B) < 0.45
-		if look and not close then
-			look:Destroy()
+		local legacy = name == "Octopus"
+		if legacy then
+			if look and not close then
+				look:Destroy()
+			end
+		else
+			-- 생성기가 요청 상자보다 작게 만든 메시도 기존 줍기 크기에 맞춘다.
+			local size = p.Size
+			local span = if name == "Ribbonfish" then 2.35 elseif name == "Clam" then 1.9 else 2.05
+			p.Size = size * (span / math.max(size.X, size.Y, size.Z))
+			if it.id == "razor_clam" or it.id == "mussel" then
+				p.Size *= Vector3.new(0.72, 0.9, 1.15)
+			end
+			p.CFrame = CFrame.identity
+			if look then
+				look.Color = c
+			end
 		end
 		p.Color = c
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanQuery = false
+		p.CanTouch = false
 		p.Material = Enum.Material.SmoothPlastic
 		p.Parent = m
 	elseif it.shape == "octopus" then
-		add({ Shape = Enum.PartType.Ball, Size = Vector3.new(1.8, 1.8, 1.8), CFrame = CFrame.new(0, 0.7, 0) })
-		for k = 0, 7 do
-			local a = k / 8 * math.pi * 2
-			add({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(1.3, 0.32, 0.32), CFrame = CFrame.new(math.cos(a) * 0.75, -0.2, math.sin(a) * 0.75) * CFrame.Angles(0, -a, math.rad(-35)) })
-		end
-		add({ Shape = Enum.PartType.Ball, Size = Vector3.new(0.35, 0.35, 0.35), CFrame = CFrame.new(-0.35, 0.85, -0.8), Color = Color3.new(1, 1, 1) })
-		add({ Shape = Enum.PartType.Ball, Size = Vector3.new(0.35, 0.35, 0.35), CFrame = CFrame.new(0.35, 0.85, -0.8), Color = Color3.new(1, 1, 1) })
-	elseif it.shape == "shrimp" then
-		for k = 0, 5 do
-			local a = k / 5 * math.rad(150)
-			local size = 1.1 - k * 0.13
-			add({ Shape = Enum.PartType.Ball, Size = Vector3.new(size, size, size), CFrame = CFrame.new(math.cos(a) * 0.9, math.sin(a) * 0.9, 0) })
-		end
-		add({ Size = Vector3.new(0.15, 0.15, 1.6), CFrame = CFrame.new(0.9, 0.3, -0.6) * CFrame.Angles(math.rad(20), 0, 0) })
-	elseif it.shape == "crab" then
-		add({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 1.8, 1.8), CFrame = CFrame.Angles(0, 0, math.rad(90)) })
+		local squid = it.id == "cuttlefish"
+		local mantle = if squid then Vector3.new(1.43, 1.02, 1.93) else Vector3.new(1.49, 1.49, 1.46)
+		oval("Mantle", mantle, CFrame.new(0, 0.48, 0), c)
 		for _, side in { -1, 1 } do
-			add({ Shape = Enum.PartType.Ball, Size = Vector3.new(0.7, 0.7, 0.7), CFrame = CFrame.new(side * 1.2, 0.2, -0.7) })
-			for k = 0, 2 do
-				add({ Size = Vector3.new(0.9, 0.15, 0.15), CFrame = CFrame.new(side * 1.1, -0.15, -0.3 + k * 0.4) * CFrame.Angles(0, 0, side * math.rad(-25)) })
+			eye(CFrame.new(side * 0.33, 0.53, if squid then -0.86 else -0.63))
+			if squid then
+				oval("Fin", Vector3.new(0.56, 0.19, 1.5), CFrame.new(side * 0.66, 0.32, 0.19), c:Lerp(dark, 0.25))
+			else
+				oval("Cheek", Vector3.new(0.21, 0.11, 0.08), CFrame.new(side * 0.42, 0.35, -0.58), c:Lerp(light, 0.4))
 			end
+		end
+		for i = 0, 7 do
+			local arm = CFrame.Angles(0, i * math.pi / 4, 0)
+			local bend = arm:PointToWorldSpace(Vector3.new(0.02, -0.19, -0.75))
+			local tip = arm:PointToWorldSpace(Vector3.new(0.19, -0.055 + 0.06 * (i % 2), -1.08))
+			limb("SoftArm", arm:PointToWorldSpace(Vector3.new(0, 0.15, -0.35)), bend, 0.43, c)
+			limb("CurledTip", bend, tip, 0.32, c)
+			oval("Sucker", Vector3.new(0.16, 0.09, 0.16), arm * CFrame.new(0.08, -0.075, -0.9), c:Lerp(light, 0.68))
 		end
 	elseif it.shape == "clam" then
 		add({ Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.35, 1.7, 1.4), CFrame = CFrame.new(0, 0, 0.1) * CFrame.Angles(0, math.rad(90), math.rad(90)) * CFrame.Angles(math.rad(-20), 0, 0) })
@@ -223,9 +353,10 @@ local function ingredientModel(it: SeaData.Item): Model
 			local sparkle = Instance.new("ParticleEmitter")
 			sparkle.Color = ColorSequence.new(SeaData.Rarity[it.rarity].color)
 			sparkle.LightEmission = 1
-			sparkle.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+			sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+			sparkle.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.16), NumberSequenceKeypoint.new(1, 0) })
 			sparkle.Lifetime = NumberRange.new(0.6, 1)
-			sparkle.Rate = 8
+			sparkle.Rate = 3
 			sparkle.Speed = NumberRange.new(1, 2)
 			sparkle.SpreadAngle = Vector2.new(180, 180)
 			sparkle.Parent = glow
@@ -254,7 +385,11 @@ local function placePickup(it: SeaData.Item, zone: number, position: Vector3, on
 	hitbox.Parent = holder
 	holder.PrimaryPart = hitbox
 	local visual = ingredientModel(it)
-	visual:PivotTo(hitbox.CFrame)
+	-- 줍기 프롬프트는 손 닿는 높이에 두고, 외형의 밑면만 바닥 가까이 낮춘다.
+	local box, size = visual:GetBoundingBox()
+	local bottom = box.Position.Y - size.Y / 2
+	local pivotHeight = position.Y + 0.14 + visual:GetPivot().Position.Y - bottom
+	visual:PivotTo(CFrame.new(position.X, pivotHeight, position.Z))
 	visual.Parent = holder
 
 	local prompt = Instance.new("ProximityPrompt")
@@ -494,26 +629,52 @@ local function makeNet(tierIndex: number): Tool
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
 	tool:SetAttribute("Tier", tierIndex)
-	local handle = part({ Name = "Handle", Size = Vector3.new(0.3, 0.3, 4.5), Color = COLORS.wood, Material = Enum.Material.Wood, Anchored = false, CanCollide = false, Massless = true })
-	handle.Parent = tool
-	local ringSize = 1.6 + tierIndex * 0.35
-	local ring = part({
-		Name = "Net",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.2, ringSize, ringSize),
-		Color = if tierIndex >= 4 then Color3.fromRGB(240, 170, 20) elseif tierIndex >= 3 then Color3.fromRGB(170, 80, 220) elseif tierIndex >= 2 then Color3.fromRGB(60, 140, 220) else Color3.fromRGB(230, 230, 220),
-		Material = Enum.Material.Fabric,
-		Transparency = 0.25,
-		Anchored = false,
-		CanCollide = false,
-		Massless = true,
+	local handle = part({
+		Name = "Handle", Size = Vector3.new(0.32, 0.28, 4.5), Color = COLORS.wood,
+		Material = Enum.Material.Wood, Anchored = false, CanCollide = false,
+		CanTouch = false, CanQuery = false, Massless = true,
 	})
-	ring.CFrame = handle.CFrame * CFrame.new(0, 0, -2.25 - ringSize / 2) * CFrame.Angles(0, 0, math.rad(90))
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = handle
-	weld.Part1 = ring
-	weld.Parent = ring
-	ring.Parent = tool
+	handle.Parent = tool
+	local radius = (1.6 + tierIndex * 0.35) / 2
+	local center = Vector3.new(0, 0, -2.22 - radius)
+	local cream = Color3.fromRGB(246, 232, 211)
+	local blue = Color3.fromRGB(108, 162, 210)
+	local gold = Color3.fromRGB(232, 180, 64)
+	local rim = if tierIndex >= 4 then gold elseif tierIndex >= 3 then blue else cream
+	local yarn = if tierIndex >= 4 then blue:Lerp(cream, 0.44) else cream:Lerp(Color3.fromRGB(118, 115, 120), 0.25)
+	local function strand(name, a, b, width, color, material)
+		local p = part({
+			Name = name, Size = Vector3.new(width, width, (a - b).Magnitude + width * 0.45),
+			CFrame = handle.CFrame * CFrame.lookAt((a + b) / 2, b), Color = color, Material = material,
+			Anchored = false, CanCollide = false, CanQuery = false, CanTouch = false, Massless = true,
+		})
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = handle
+		weld.Part1 = p
+		weld.Parent = p
+		p.Parent = tool
+	end
+	local function point(angle, span, depth)
+		return center + Vector3.new(math.cos(angle) * span, -depth, math.sin(angle) * span)
+	end
+	for i = 0, 15 do
+		local a, b = i * math.pi / 8, (i + 1) * math.pi / 8
+		local color = if tierIndex == 2 and i % 4 == 0 then blue else rim
+		strand("NetRim", point(a, radius, 0), point(b, radius, 0), 0.135, color, Enum.Material.SmoothPlastic)
+	end
+	for i = 0, 7 do
+		local a, b = i * math.pi / 4, (i + 1) * math.pi / 4
+		local middle = point(a, radius * 0.78, radius * 0.52)
+		local bottom = point(a, radius * 0.43, radius * 0.83)
+		strand("NetCord", point(a, radius, 0), middle, 0.047, yarn, Enum.Material.Fabric)
+		strand("NetCord", middle, bottom, 0.047, yarn, Enum.Material.Fabric)
+		strand("NetWeave", middle, point(b, radius * 0.78, radius * 0.52), 0.047, yarn, Enum.Material.Fabric)
+		strand("NetWeave", bottom, point(b, radius * 0.43, radius * 0.83), 0.047, yarn, Enum.Material.Fabric)
+		if i < 4 then
+			strand("NetBottom", bottom, point(a + math.pi, radius * 0.43, radius * 0.83), 0.047, yarn, Enum.Material.Fabric)
+		end
+	end
+	strand("Collar", Vector3.new(0, 0, -1.87), Vector3.new(0, 0, -2.26), 0.36, rim, Enum.Material.SmoothPlastic)
 	tool.Grip = CFrame.new(0, 0, 1.6)
 	return tool
 end
@@ -613,19 +774,33 @@ local function jellyModel(): Model
 	light.Range = 10
 	light.Brightness = 1.2
 	light.Parent = bell
-	for k = 0, 5 do
-		local a = k / 6 * math.pi * 2
-		part({
-			Name = "Tentacle",
-			Size = Vector3.new(0.25, 3, 0.25),
-			CFrame = CFrame.new(math.cos(a) * 1.1, -2, math.sin(a) * 1.1),
-			Color = Color3.fromRGB(255, 180, 220),
-			Material = Enum.Material.Neon,
-			Transparency = 0.4,
-			CanCollide = false,
-			CanQuery = false,
-			CanTouch = false,
-		}).Parent = m
+	local models = ServerStorage:FindFirstChild("SeaModels")
+	local template = models and models:FindFirstChild("Jellyfish")
+	if template and template:IsA("MeshPart") then
+		local jelly = template:Clone()
+		jelly.Size = Vector3.new(4, 5.35, 4)
+		jelly.CFrame = bell.CFrame * CFrame.new(0, -0.95, 0)
+		jelly.Anchored = true
+		jelly.CanCollide = false
+		jelly.CanQuery = false
+		jelly.CanTouch = false
+		jelly.Parent = m
+		bell.Transparency = 1
+	else
+		for k = 0, 5 do
+			local a = k / 6 * math.pi * 2
+			part({
+				Name = "Tentacle",
+				Size = Vector3.new(0.25, 3, 0.25),
+				CFrame = CFrame.new(math.cos(a) * 1.1, -2, math.sin(a) * 1.1),
+				Color = Color3.fromRGB(255, 180, 220),
+				Material = Enum.Material.Neon,
+				Transparency = 0.4,
+				CanCollide = false,
+				CanQuery = false,
+				CanTouch = false,
+			}).Parent = m
+		end
 	end
 	m.PrimaryPart = bell
 	return m
@@ -719,6 +894,16 @@ local function buildSea()
 		board(CFrame.new(SEA_X + 40, 9.5, z * 26) * CFrame.Angles(0, math.rad(90), 0), "항구 · 안전 구역|Harbor · safe zone", 12)
 	end
 
+	-- 장식은 재료 줍기와 덫의 접촉 판정에 관여하지 않는다.
+	local function seabed(name, size, cf, color, shape, opacity)
+		seaArtPart({
+			Name = name, Size = size, CFrame = cf, Shape = shape,
+			Color = color, Transparency = opacity or 0,
+			CanCollide = false, CanQuery = false, CanTouch = false,
+		}).Parent = root
+	end
+	local ball = Enum.PartType.Ball
+
 	-- 구역
 	local layout = Random.new(20261130) -- 늘 같은 배치
 	for z, zone in SeaData.zones do
@@ -731,14 +916,39 @@ local function buildSea()
 		end
 		board(CFrame.new(x0, 14.5, 0) * CFrame.Angles(0, math.rad(90), 0), zone.name .. "|" .. zone.nameEn, 32)
 		-- 바위·해초 장식
-		for _ = 1, 10 do
+		for patch = 1, 10 do
 			local px, pz = x0 + layout:NextNumber(6, ZONE_LENGTH - 6), layout:NextNumber(-WIDTH / 2 + 4, WIDTH / 2 - 4)
 			if layout:NextNumber() < 0.5 then
 				local size = layout:NextNumber(2, 5)
 				part({ Name = "Rock", Size = Vector3.new(size, size * 0.7, size), CFrame = CFrame.new(px, 0.5 + size * 0.3, pz) * CFrame.Angles(0, layout:NextNumber(0, 6.28), 0.2), Color = COLORS.rock, Material = Enum.Material.Rock }).Parent = root
 			else
-				for k = 1, 3 do
-					part({ Name = "Seaweed", Size = Vector3.new(0.4, 4 + k, 0.4), CFrame = CFrame.new(px + k * 0.6, 2.5 + k / 2, pz) * CFrame.Angles(0, 0, math.rad(-10 + k * 8)), Color = Color3.fromRGB(60, 140, 80), Material = Enum.Material.Grass, CanCollide = false }).Parent = root
+				local at = CFrame.new(px, 0.5, pz) * CFrame.Angles(0, patch * 1.77, 0)
+				if z > 1 and patch % 2 == 0 then
+					local coral = if z == 2 then Color3.fromRGB(219, 116, 104) else Color3.fromRGB(154, 111, 180)
+					seabed("CoralBase", Vector3.new(2.12, 0.72, 1.5), at * CFrame.new(0, 0.27, 0), coral, ball)
+					for branch = -1, 1 do
+						local stem = at * CFrame.new(branch * 0.56, 0.36, 0) * CFrame.Angles(0, 0, -branch * 0.35)
+						local height = 2.3 - math.abs(branch) * 0.6
+						seabed("CoralBranch", Vector3.new(0.54, height, 0.5), stem * CFrame.new(0, height / 2, 0), coral, ball)
+						seabed("CoralTip", Vector3.new(0.5, 0.58, 0.49), stem * CFrame.new(0, height - 0.08, 0), coral:Lerp(Color3.fromRGB(255, 214, 172), 0.4), ball)
+					end
+				else
+					local kelp = seaStoreVisual("StoreKelp", at, 4.15, true)
+					if kelp then
+						kelp.Parent = root
+						continue
+					end
+					local olive = Color3.fromRGB(76, 121, 73)
+					local jade = Color3.fromRGB(55, 148, 104)
+					for blade = -1, 1 do
+						local stem = at * CFrame.new(blade * 0.49, 0, 0) * CFrame.Angles(0, 0, blade * 0.27)
+						local h = 4.1 - math.abs(blade) * 0.8
+						seabed("KelpBlade", Vector3.new(0.79, h, 0.24), stem * CFrame.new(0, h / 2, 0), if blade == 0 then jade else olive, ball)
+						for _, side in { -1, 1 } do
+							local leaf = stem * CFrame.new(side * 0.26, h * (0.46 + side * 0.12), 0) * CFrame.Angles(0, 0, -side * 0.58)
+							seabed("KelpLobe", Vector3.new(0.62, h * 0.48, 0.18), leaf, jade:Lerp(olive, 0.3), ball)
+						end
+					end
 				end
 			end
 		end
@@ -765,7 +975,25 @@ local function buildSea()
 				Reflectance = 0,
 				CanCollide = false,
 			})
+			trap.Transparency = 1
 			trap.Parent = root
+			-- 먹물은 가운데가 어둡고 가장자리에 불규칙한 번짐과 물빛 반사가 보인다.
+			local at = CFrame.new(spot) * CFrame.Angles(0, 0.48, 0)
+			local edge = Color3.fromRGB(19, 15, 34)
+			local ink = Color3.fromRGB(30, 24, 62)
+			seabed("InkSilhouette", Vector3.new(6.68, 0.16, 6.05), at, edge, ball)
+			seabed("InkSurface", Vector3.new(5.94, 0.16, 5.51), at * CFrame.new(0.12, 0.035, 0.09), ink, ball)
+			seabed("InkDepth", Vector3.new(4.04, 0.09, 3.77), at * CFrame.new(-0.28, 0.079, -0.15), Color3.fromRGB(26, 21, 53), ball)
+			for i = 0, 7 do
+				local a = i * math.pi / 4 + 0.09 * math.sin(i * 2)
+				local fringe = at * CFrame.Angles(0, a, 0)
+				local reach = 2.72 + 0.26 * math.sin(i * 1.8)
+				seabed("InkSpread", Vector3.new(0.73, 0.115, 1.12), fringe * CFrame.new(reach, -0.004, 0), edge, ball)
+				if i % 2 == 0 then
+					seabed("InkDroplet", Vector3.new(0.21 + 0.035 * (i % 3), 0.09, 0.29), fringe * CFrame.new(3.34, 0.003, 0.23), edge, ball)
+					seabed("InkGlint", Vector3.new(0.12, 0.06, 0.47), fringe * CFrame.new(reach - 0.37, 0.074, -0.19), Color3.fromRGB(106, 94, 155), ball)
+				end
+			end
 			trap.Touched:Connect(function(hit)
 				local player = Players:GetPlayerFromCharacter(hit.Parent)
 				if not player or not carrying[player] or (stunnedUntil[player] or 0) > os.clock() then

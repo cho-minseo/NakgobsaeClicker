@@ -44,6 +44,7 @@ export type Plot = {
 	signs: { TextLabel }, -- 간판 앞면·뒷면 글씨
 	slots: { Model },
 	stages: { number },
+	ghosts: { number }, -- 칸마다 흐릿하게 보여 주는 단계 (0 = 흐릿한 모습 없음)
 }
 
 local plots: { Plot } = {}
@@ -293,6 +294,7 @@ local function buildPlot(index: number): Plot
 		signs = signs,
 		slots = slots,
 		stages = table.create(#GameData.buildings, 0),
+		ghosts = table.create(#GameData.buildings, 0),
 	}
 end
 
@@ -319,11 +321,51 @@ local function buildPlaza()
 	PlazaArt.build(root)
 end
 
+-- 흐릿한 모습 기본값 (PlotArt.ghost가 없을 때): 반투명하게, 부딪히지 않게, 알바생은 빼고, 이름표는 "다시 짓기 전"
+local function ghostify(slot: Model, info)
+	for _, d in slot:GetDescendants() do
+		if d:IsA("Model") and CollectionService:HasTag(d, "Worker") then
+			d:Destroy()
+		end
+	end
+	for _, d in slot:GetDescendants() do
+		if d:IsA("BasePart") then
+			if d.Transparency < 1 then
+				d.Transparency = 1 - (1 - d.Transparency) * 0.35
+			end
+			d.CanCollide = false
+			d.CanQuery = false
+			d.CanTouch = false
+			d.CastShadow = false
+		elseif d:IsA("Decal") or d:IsA("Texture") then
+			d.Transparency = 1 - (1 - d.Transparency) * 0.35
+		elseif d:IsA("ParticleEmitter") or d:IsA("Light") or d:IsA("Beam") or d:IsA("Trail") then
+			d.Enabled = false
+		end
+	end
+	local tag = slot:FindFirstChild("NameTag", true) :: TextLabel?
+	if tag then
+		tag:SetAttribute("TextEn", info.nameEn .. " · rebuild me")
+		tag.Text = info.name .. " · 다시 짓기 전"
+		tag.TextTransparency = 0.35
+	end
+end
+
 -- 건물 한 칸의 겉모습을 단계에 맞게 다시 만든다.
-local function buildBuilding(plot: Plot, i: number, stage: number, animate: boolean)
+-- ghost > 0이면 (지금은 0개지만 예전에 그 단계까지 지어 봤으면) 그 모습을 흐릿하게 보여 준다.
+local function buildBuilding(plot: Plot, i: number, stage: number, animate: boolean, ghost: number?)
 	local slot = plot.slots[i]
 	slot:ClearAllChildren()
 	local info = GameData.buildings[i]
+	if stage <= 0 and (ghost or 0) > 0 and plot.owner and info.id ~= HOME_ID then
+		buildBuilding(plot, i, ghost :: number, false)
+		if PlotArt.ghost then
+			PlotArt.ghost(slot, plot.origin * slotOffset(i), info.id)
+		else
+			ghostify(slot, info)
+		end
+		return
+	end
 	if stage <= 0 then
 		-- 주인 있는 부지의 빈 칸은 휑하지 않게 공사 터로 보여 준다
 		if plot.owner and info.id ~= HOME_ID then
@@ -420,7 +462,10 @@ local function buildBuilding(plot: Plot, i: number, stage: number, animate: bool
 	tag:SetAttribute("TextEn", string.format("%s ×%d", info.nameEn, count))
 	tag.Text = string.format("%s ×%d", info.name, count)
 
-	if animate then
+	if animate and PlotArt.revive and (plot.ghosts[i] or 0) > 0 then
+		-- 흐릿하던 건물을 다시 샀다: 살아나는 연출 (PlotArt 담당)
+		PlotArt.revive(slot, base, info.id)
+	elseif animate then
 		-- 뿅 하고 솟아오르기
 		for _, p in slot:GetDescendants() do
 			if p:IsA("BasePart") then
@@ -459,6 +504,7 @@ function Plots.claim(player: Player): Plot?
 			-- 빈 칸마다 공사 터 (산 건물은 곧 refresh가 덮어쓴다)
 			for i in plot.slots do
 				plot.stages[i] = 0
+				plot.ghosts[i] = 0
 				buildBuilding(plot, i, 0, false)
 			end
 			return plot
@@ -478,6 +524,7 @@ function Plots.release(player: Player)
 			plot.model:SetAttribute("OwnerUserId", nil)
 			for i in plot.slots do
 				plot.stages[i] = 0
+				plot.ghosts[i] = 0
 				plot.slots[i]:ClearAllChildren()
 			end
 			HomeShop.build(plot, 0, false)
@@ -520,17 +567,20 @@ function Plots.ownerOfPot(click: ClickDetector): Plot?
 end
 
 -- 건물 개수가 바뀌면 단계·이름표를 맞춘다. 처음 불러올 때는 솟아오르는 연출 없이.
-function Plots.refresh(plot: Plot, buildings: { number }, animate: boolean)
+-- best: 건물마다 지금까지 가장 크게 지어 본 단계. 지금 0개인 칸은 그 모습을 흐릿하게 남긴다 (환생 뒤에도 부지가 안 비게).
+function Plots.refresh(plot: Plot, buildings: { number }, animate: boolean, best: { number }?)
 	for i, count in buildings do
 		if plot.owner then
 			plot.owner:SetAttribute("Count_" .. GameData.buildings[i].id, count)
 		end
 		local stage = Economy.stageOf(count)
-		if stage ~= plot.stages[i] then
+		local ghost = if stage == 0 and best then best[i] or 0 else 0
+		if stage ~= plot.stages[i] or ghost ~= (plot.ghosts[i] or 0) then
 			local grew = stage > plot.stages[i]
 			plot.stages[i] = stage
-			buildBuilding(plot, i, stage, animate and grew)
-		else
+			buildBuilding(plot, i, stage, animate and grew, ghost)
+			plot.ghosts[i] = ghost
+		elseif stage > 0 then
 			local tag = plot.slots[i]:FindFirstChild("NameTag", true) :: TextLabel?
 			if tag then
 				tag:SetAttribute("TextEn", string.format("%s ×%d", GameData.buildings[i].nameEn, count))

@@ -413,7 +413,8 @@ local function onPlayerAdded(player: Player)
 			end
 		end)
 	end
-	Plots.refresh(plot, state.buildings, false)
+	Economy.noteBest(state)
+	Plots.refresh(plot, state.buildings, false, state.bestStages)
 	Plots.setRebirths(plot, state.rebirths)
 	Decor.load(plot, state.decor)
 	sync(player, session)
@@ -508,7 +509,7 @@ local function onPlayerAdded(player: Player)
 				session.canSave = false
 				session.state = Economy.newState()
 				recalc(session)
-				Plots.refresh(session.plot, session.state.buildings, false)
+				Plots.refresh(session.plot, session.state.buildings, false, session.state.bestStages)
 				Plots.setRebirths(session.plot, 0)
 				updateRebirthTag(player, 0)
 				Decor.load(session.plot, session.state.decor)
@@ -718,7 +719,8 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 		state.cookies -= cost
 		state.buildings[index] += amount
 		recalc(session)
-		Plots.refresh(session.plot, state.buildings, true)
+		Economy.noteBest(state)
+		Plots.refresh(session.plot, state.buildings, true, state.bestStages)
 		Remotes.Purchased:FireClient(player, "building", index)
 		missionProgress(player, session, "buy", amount)
 	elseif kind == "speed" then
@@ -746,8 +748,9 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 		state.buildings = fresh.buildings
 		state.upgrades = fresh.upgrades
 		state.rebirths += 1
+		state.tutorialDone = true -- 환생까지 했으면 처음 해 보기 안내는 다시 안 띄운다
 		recalc(session)
-		Plots.refresh(session.plot, state.buildings, false)
+		Plots.refresh(session.plot, state.buildings, false, state.bestStages)
 		Plots.setRebirths(session.plot, state.rebirths)
 		updateRebirthTag(player, state.rebirths)
 		Remotes.Purchased:FireClient(player, "rebirth", state.rebirths)

@@ -96,6 +96,15 @@ local function serialize(state: Economy.State)
 		missions = state.missions,
 		musicOff = if state.musicOff then true else nil,
 		tutorialDone = if state.tutorialDone then true else nil,
+		best = (function()
+			local list = {}
+			for i, building in GameData.buildings do
+				if (state.bestStages[i] or 0) > 0 then
+					list[building.id] = state.bestStages[i]
+				end
+			end
+			return list
+		end)(),
 		-- 꾸미기는 "id:x:z:r" 글자로 줄여서 저장한다
 		decor = (function()
 			local list = {}
@@ -119,7 +128,11 @@ local function deserialize(data): Economy.State
 	state.playTime = tonumber(data.playTime) or 0
 	for i, building in GameData.buildings do
 		state.buildings[i] = math.max(0, math.floor(tonumber((data.buildings or {})[building.id]) or 0))
+		local best = if type(data.best) == "table" then tonumber(data.best[building.id]) else nil
+		state.bestStages[i] = math.clamp(math.floor(best or 0), 0, #Economy.StageThresholds)
 	end
+	-- 예전 세이브는 기록이 없으니 지금 가진 건물부터 기억한다
+	Economy.noteBest(state)
 	local bought = {}
 	for _, id in data.upgrades or {} do
 		bought[id] = true

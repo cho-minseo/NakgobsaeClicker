@@ -1079,7 +1079,7 @@ local function updateTutorial()
 	if tutorialFinished and not state.tutorialDone and os.clock() - finishedAt > 3 and totalBuildings() == 0 and next(state.found or {}) == nil then
 		tutorialFinished = false
 	end
-	if tutorialFinished or state.tutorialDone then
+	if tutorialFinished or state.tutorialDone or (state.rebirths or 0) > 0 then
 		clearTutorial()
 		return
 	end
