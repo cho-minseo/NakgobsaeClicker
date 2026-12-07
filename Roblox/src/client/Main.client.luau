@@ -2091,7 +2091,7 @@ local missionCard = card({ Name = "Missions", Size = UDim2.fromOffset(MISSION_W,
 local missionHolder = missionCard.Parent :: Frame
 local missionHeader = make("TextButton", { Name = "Header", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Text = "", AutoButtonColor = false, Parent = missionCard })
 local missionTitle = text({ Parent = missionHeader, Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(14, 2), Font = TITLE_FONT, TextSize = 19, Text = T("미션", "Missions") })
-local missionInfo = text({ Parent = missionHeader, Size = UDim2.new(0.5, -14, 1, 0), Position = UDim2.new(0.5, 0, 0, 2), TextSize = 13, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Right, Text = "" })
+local missionInfo = text({ Parent = missionHeader, Size = UDim2.new(1, -80, 1, 0), Position = UDim2.fromOffset(66, 2), TextSize = 13, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Right, Text = "" })
 local missionClose = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -6, 0, 4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = "X", Visible = false, Parent = missionCard }, { corner(10) })
 
 local missionRows = {}
@@ -2099,6 +2099,7 @@ for i = 1, 3 do
 	local row = make("Frame", { Name = "Row" .. i, BackgroundColor3 = C.creamDark, Size = UDim2.new(1, -20, 0, ROW_H - 4), Position = UDim2.fromOffset(10, 36 + (i - 1) * ROW_H), Parent = missionCard }, { corner(8) })
 	local fill = make("Frame", { Name = "Fill", BackgroundColor3 = Color3.fromRGB(246, 214, 160), Size = UDim2.fromScale(0, 1), Parent = row }, { corner(8) })
 	local label = text({ Parent = row, Size = UDim2.new(1, -100, 1, 0), Position = UDim2.fromOffset(10, 0), TextSize = 14, Text = "" })
+	label.RichText = true -- 미션 이름 뒤에 상을 작은 주황 글씨로
 	local count = text({ Parent = row, Size = UDim2.new(0, 84, 1, 0), Position = UDim2.new(1, -94, 0, 0), TextSize = 14, AlignX = Enum.TextXAlignment.Right, Text = "" })
 	missionRows[i] = { row = row, fill = fill, label = label, count = count }
 end
@@ -2108,6 +2109,7 @@ local missionLeft = 0
 local missionNext: number? = nil -- 셋 다 끝냈을 때 다음 세트까지 남은 초
 local missionNextAt: number? = nil -- 위 값을 받은 순간 기준으로 다음 세트가 나오는 os.clock() 시각 (초마다 줄어드는 시계용)
 local missionRound = 1 -- 오늘 몇 번째 세트
+local missionReward: { each: number, all: number }? = nil -- 지금 끝내면 받을 상 (서버가 계산)
 local missionFolded = false
 local missionPhoneOpen = false
 
@@ -2148,6 +2150,9 @@ local function refreshMissions()
 			continue
 		end
 		r.label.Text = T(def.ko, def.en)
+		if not slot.done and missionReward then
+			r.label.Text ..= string.format('  <font size="12" color="#B5651D">+%s</font>', Format.number(missionReward.each))
+		end
 		if slot.done then
 			doneCount += 1
 			r.count.Text = T("완료", "Done")
@@ -2172,6 +2177,9 @@ local function refreshMissions()
 	else
 		-- 하는 중에는 오늘 몇 번째 세트인지
 		missionInfo.Text = doneCount .. "/3 · " .. T(missionRound .. "번째 세트", "set #" .. missionRound)
+		if missionReward then
+			missionInfo.Text ..= T(" · 셋 다 +", " · all 3 +") .. Format.number(missionReward.all)
+		end
 	end
 end
 
@@ -2273,6 +2281,7 @@ Remotes.State.OnClientEvent:Connect(function(snapshot)
 	missionNext = tonumber(snapshot.missionNext)
 	missionNextAt = if missionNext then os.clock() + missionNext else nil
 	missionRound = tonumber(snapshot.missionRound) or 1
+	missionReward = snapshot.missionReward
 	refreshMissions()
 end)
 

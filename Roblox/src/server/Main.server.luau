@@ -103,6 +103,11 @@ local function snapshot(session: Session)
 		tutorialDone = s.tutorialDone == true,
 		missionLeft = Missions.secondsLeft(),
 		missionRound = if s.missions then s.missions.round or 1 else 1,
+		-- 지금 끝내면 받을 상 (미션 하나 / 셋 다). 초당 생산이 늘면 함께 는다.
+		missionReward = {
+			each = Missions.reward(p.cps, incomeMult(session), false, if s.missions then s.missions.round else 1),
+			all = Missions.reward(p.cps, incomeMult(session), true, if s.missions then s.missions.round else 1),
+		},
 		-- 다 끝냈으면 다음 세트까지 남은 초 (자정이 더 빠르면 자정까지)
 		missionNext = if s.missions and s.missions.nextAt then math.max(0, math.min(s.missions.nextAt - os.time(), Missions.secondsLeft())) else nil,
 		-- 다음 황금 낙곱새까지 남은 초. 지금 떠 있으면 0, 광장은 두 명 이상일 때만 (아니면 nil)
