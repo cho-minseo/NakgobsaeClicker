@@ -217,8 +217,10 @@ local function ingredientModel(it: SeaData.Item): Model
 	end
 	local storeName = if it.id == "baby_octopus" or it.id == "webfoot_octopus" then "StoreOctopus"
 		elseif it.id == "clam" then "StoreClam"
+		elseif it.id == "blue_crab" then "BlueCrab"
 		else nil
-	local store = storeName and seaStoreVisual(storeName, CFrame.identity, if storeName == "StoreOctopus" then 2.46 else 1.81, false)
+	local storeSpan = if storeName == "BlueCrab" then 2.75 elseif storeName == "StoreOctopus" then 2.46 else 1.81
+	local store = storeName and seaStoreVisual(storeName, CFrame.identity, storeSpan, false)
 	if store then
 		for _, p in store:GetChildren() do
 			if p:IsA("BasePart") then
