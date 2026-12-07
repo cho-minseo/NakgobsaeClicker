@@ -96,6 +96,14 @@ local function serialize(state: Economy.State)
 		missions = state.missions,
 		musicOff = if state.musicOff then true else nil,
 		tutorialDone = if state.tutorialDone then true else nil,
+		-- 바다 가방은 "id:구역" 글자로
+		bag = (function()
+			local list = {}
+			for _, e in state.seaBag do
+				table.insert(list, e.id .. ":" .. e.zone)
+			end
+			return if #list > 0 then list else nil
+		end)(),
 		best = (function()
 			local list = {}
 			for i, building in GameData.buildings do
@@ -161,7 +169,8 @@ local function deserialize(data): Economy.State
 			end
 		end
 		if #slots == 3 then
-			state.missions = { day = m.day, slots = slots, bonus = m.bonus == true }
+			local round = math.max(1, math.floor(tonumber(m.round) or 1))
+			state.missions = { day = m.day, slots = slots, bonus = m.bonus == true, round = round, nextAt = tonumber(m.nextAt) }
 		end
 	end
 	state.musicOff = data.musicOff == true
@@ -169,6 +178,13 @@ local function deserialize(data): Economy.State
 	for _, id in data.found or {} do
 		if SeaData.byId[id] or FarmData.byId[id] then
 			state.found[id] = true
+		end
+	end
+	for _, line in (if type(data.bag) == "table" then data.bag else {}) do
+		local id, zone = string.match(tostring(line), "^([%w_]+):(%d+)$")
+		local entry = id and SeaData.byId[id]
+		if entry and not entry.treasure and #state.seaBag < SeaData.BAG_MAX then
+			table.insert(state.seaBag, { id = id :: string, zone = math.clamp(tonumber(zone) :: number, 1, #SeaData.zones) })
 		end
 	end
 	-- 안내가 생기기 전부터 하던 사람(환생했거나, 재료를 가져와 봤거나, 많이 번 사람)은 안내를 다시 보여 주지 않는다

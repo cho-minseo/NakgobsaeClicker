@@ -59,7 +59,7 @@ local COLORS = {
 local api -- Main에서 넘겨주는 함수들 (init 참고)
 local root: Folder
 local rng = Random.new()
-local carrying: { [Player]: { item: SeaData.Item, zone: number, visual: Model } } = {}
+local carrying: { [Player]: { item: SeaData.Item, zone: number, visual: Model, bagFullSaid: boolean? } } = {}
 local stunnedUntil: { [Player]: number } = {}
 local lastSwing: { [Player]: number } = {}
 
@@ -536,35 +536,87 @@ local function dropCarry(player: Player)
 	end
 end
 
-local function deliver(player: Player)
-	local info = clearCarry(player)
-	if not info then
-		return
-	end
+-- 안전 구역에 들어오면 머리에 인 재료를 가방에 넣는다 (가방이 차 있거나 보물이면 그대로 머리에 인다)
+local function stash(player: Player)
+	local info = carrying[player]
 	local session = api.sessionOf(player)
-	if not session then
+	if not info or not session or isTreasure(info.item) then
 		return
 	end
-	local it = info.item
-	local amount = (if isTreasure(it) then SeaData.treasureReward(session.production.cps) else SeaData.reward(info.zone, it.rarity, session.production.cps)) * api.incomeMult(player)
+	local bag = session.state.seaBag
+	if #bag >= SeaData.BAG_MAX then
+		if not info.bagFullSaid then
+			info.bagFullSaid = true
+			Remotes.Announce:FireClient(player, "bagFull", SeaData.BAG_MAX)
+		end
+		return
+	end
+	clearCarry(player)
+	table.insert(bag, { id = info.item.id, zone = info.zone })
+	session.dirty = true
+	api.sync(player, session)
+	Remotes.Announce:FireClient(player, "bagged", { id = info.item.id, count = #bag, max = SeaData.BAG_MAX })
+end
+
+-- 재료 하나를 낙곱새로 바꾼다 (도감·미션 포함). 받은 양과 처음 찾은 재료인지 돌려준다.
+local function cashIn(player: Player, session, it: SeaData.Item, zone: number): (number, boolean)
+	local amount = (if isTreasure(it) then SeaData.treasureReward(session.production.cps) else SeaData.reward(zone, it.rarity, session.production.cps)) * api.incomeMult(player)
 	local isNew = not session.state.found[it.id]
-	local tierBefore = SeaData.netTier(session.state.found)
 	if isNew then
 		session.state.found[it.id] = true
 		amount *= 3 -- 처음 가져온 재료는 세 배
 	end
 	api.earn(session, amount)
-	api.mission(player, "sea", 1)
-	api.sync(player, session)
-	local tierAfter = SeaData.netTier(session.state.found)
-	if isTreasure(it) then
-		treasure.state = "claimed"
-		treasure.holder = nil
-		workspace:SetAttribute("TreasureWinner", player.DisplayName)
-		Remotes.Announce:FireAllClients("treasureClaimed", { id = it.id, name = player.DisplayName, amount = amount, isNew = isNew, userId = player.UserId })
+	api.mission(player, "sea", 1, it.id)
+	return amount, isNew
+end
+
+-- 내 부지에 도착: 머리에 인 재료와 가방에 든 재료를 한꺼번에 낙곱새로 바꾼다
+local function deliver(player: Player)
+	local session = api.sessionOf(player)
+	if not session then
 		return
 	end
-	Remotes.Announce:FireClient(player, "delivered", { id = it.id, amount = amount, isNew = isNew, tier = if tierAfter > tierBefore then tierAfter else nil })
+	local info = clearCarry(player)
+	local list = {}
+	if info then
+		table.insert(list, { item = info.item, zone = info.zone })
+	end
+	for _, e in session.state.seaBag do
+		local entry = SeaData.byId[e.id]
+		if entry then
+			table.insert(list, { item = entry.item, zone = e.zone })
+		end
+	end
+	if #list == 0 then
+		return
+	end
+	table.clear(session.state.seaBag)
+	session.dirty = true
+	local tierBefore = SeaData.netTier(session.state.found)
+	local total, items = 0, {}
+	for _, e in list do
+		local amount, isNew = cashIn(player, session, e.item, e.zone)
+		total += amount
+		if isTreasure(e.item) then
+			treasure.state = "claimed"
+			treasure.holder = nil
+			workspace:SetAttribute("TreasureWinner", player.DisplayName)
+			Remotes.Announce:FireAllClients("treasureClaimed", { id = e.item.id, name = player.DisplayName, amount = amount, isNew = isNew, userId = player.UserId })
+		else
+			table.insert(items, { id = e.item.id, amount = amount, isNew = isNew })
+		end
+	end
+	api.sync(player, session)
+	local tierAfter = SeaData.netTier(session.state.found)
+	if #items > 0 then
+		local tier = if tierAfter > tierBefore then tierAfter else nil
+		if #items == 1 then
+			Remotes.Announce:FireClient(player, "delivered", { id = items[1].id, amount = items[1].amount, isNew = items[1].isNew, tier = tier })
+		else
+			Remotes.Announce:FireClient(player, "deliveredMany", { items = items, amount = total, tier = tier })
+		end
+	end
 	if tierAfter > tierBefore then
 		Expedition.giveNet(player)
 	end
@@ -1255,7 +1307,7 @@ function Expedition.init(deps)
 		jellyImmuneUntil[player] = nil
 	end)
 
-	-- 재료를 든 사람이 자기 부지에 들어오면 도착
+	-- 재료를 든 사람이 안전 구역에 들어오면 가방에 넣고, 자기 부지에 들어오면 (가방까지) 도착
 	local timer = 0
 	RunService.Heartbeat:Connect(function(dt)
 		timer += dt
@@ -1264,14 +1316,26 @@ function Expedition.init(deps)
 		end
 		timer = 0
 		checkSwimmers()
-		for player in carrying do
+		for _, player in Players:GetPlayers() do
+			local session = api.sessionOf(player)
+			local hasBag = session ~= nil and #session.state.seaBag > 0
+			if not carrying[player] and not hasBag then
+				continue
+			end
 			local rootPart = rootOf(player)
 			local plot = api.plotOf(player)
-			if rootPart and plot then
+			if not rootPart then
+				continue
+			end
+			local home = false
+			if plot then
 				local flat = (rootPart.Position - plot.origin.Position) * Vector3.new(1, 0, 1)
-				if flat.Magnitude < HOME_RADIUS then
-					deliver(player)
-				end
+				home = flat.Magnitude < HOME_RADIUS
+			end
+			if home then
+				deliver(player)
+			elseif carrying[player] and not inFightZone(rootPart.Position) and not swimming[player] then
+				stash(player)
 			end
 		end
 	end)

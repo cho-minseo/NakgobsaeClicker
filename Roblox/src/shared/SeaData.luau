@@ -142,6 +142,10 @@ for _, it in SeaData.treasures do
 	SeaData.byId[it.id] = { item = it, zone = #SeaData.zones, treasure = true }
 end
 
+-- 가방: 바다 재료를 들고 안전 구역(항구)에 들어오면 가방에 들어간다. 가방은 뜰채에 맞아도 안 떨어지고,
+-- 내 부지에 오면 한꺼번에 낙곱새로 바뀐다. 다시 바다로 나가 더 모아 올 수 있다. (오늘의 보물은 가방에 안 들어간다)
+SeaData.BAG_MAX = 10
+
 SeaData.totalItems = 0
 for _, zone in SeaData.zones do
 	SeaData.totalItems += #zone.items

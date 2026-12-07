@@ -185,6 +185,27 @@ return table.freeze({
 	},
 	upgrades = {
 		{
+			-- 자동 국자를 사기 전에도 살 수 있는 첫 업그레이드: 냄비를 직접 누를 때만 x2
+			id = "rubber_gloves",
+			name = "고무장갑",
+			nameEn = "Rubber Gloves",
+			description = "직접 젓기 x2 · 뜨거운 냄비도 문제없다.",
+			descriptionEn = "Hand stirring x2 · Hot pots? No problem.",
+			cost = 50,
+			color = {
+				0.95,
+				0.75,
+				0.3,
+			},
+			rarity = 0,
+			effect = "BuildingMultiplier",
+			alsoAffectsClick = true,
+			multiplier = 2,
+			clickCpsPercent = 0,
+			requiredCount = 0,
+			requiredHandmade = 30,
+		},
+		{
 			id = "stainless_ladle",
 			name = "스테인리스 국자",
 			nameEn = "Stainless Ladle",

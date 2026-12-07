@@ -704,7 +704,7 @@ Remotes.Golden.OnClientEvent:Connect(function(result)
 	if result.effect == "lucky" then
 		toast(prefix .. T("황금 낙곱새!", "Golden stew!"), "+" .. Format.number(result.amount, true) .. " " .. T(GameData.currencyName, "stew"), true)
 	else
-		toast(prefix .. T("대박 장사!", "Frenzy!"), T(result.duration .. "초 동안 생산 ×" .. result.multiplier, "×" .. result.multiplier .. " production for " .. result.duration .. "s"), true)
+		toast(prefix .. T("대박 장사!", "Frenzy!"), T(result.duration .. "초 동안 생산·젓기 ×" .. result.multiplier, "×" .. result.multiplier .. " production & stirring for " .. result.duration .. "s"), true)
 		frenzyLeft = result.duration
 	end
 end)
@@ -1120,7 +1120,7 @@ local function updateTutorial()
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		local inSea = root ~= nil and root.Position.X > SEA_X
-		local carrying = player:GetAttribute("Carrying") ~= nil
+		local carrying = player:GetAttribute("Carrying") ~= nil or #(state.seaBag or {}) > 0
 		if carrying then
 			hideGateArrow()
 			setGuide(3, T("재료를 들고 내 부지로 돌아가요", "Carry it back to your plot"), T("내 부지에 들어가면 바로 낙곱새로 바뀌어요", "It turns into stew as soon as you're home"))
@@ -1202,6 +1202,7 @@ end)
 local SeaData = require(Shared.SeaData)
 local FarmData = require(Shared.FarmData)
 local found: { [string]: boolean } = {}
+local seaBag: { { id: string, zone: number } } = {} -- 안전 구역까지 가져와 가방에 넣은 바다 재료
 
 -- 뜰채에 맞으면 날아간다. 캐릭터는 내 화면이 움직이는 것이라 서버가 아니라 여기서 속도를 준다.
 Remotes.Knock.OnClientEvent:Connect(function(velocity: Vector3)
@@ -1264,6 +1265,13 @@ local function itemLabel(id: string): string
 end
 -- 바다 길(싸움 구역) 범위. 서버 Expedition과 같은 값: 항구 끝(1060)부터 깊은 바다 끝(1498, 물길 48칸 포함)까지
 local SEA_FIGHT_START, SEA_FIGHT_END = 1060, 1498
+-- 가방 글자: "가방 3/10"
+local function bagText(): string
+	if #seaBag == 0 then
+		return ""
+	end
+	return T("  · 가방 ", "  · Bag ") .. #seaBag .. "/" .. SeaData.BAG_MAX
+end
 local function updateCarryBanner()
 	local id = player:GetAttribute("Carrying")
 	local stunned = player:GetAttribute("Stunned")
@@ -1293,11 +1301,12 @@ local function updateCarryBanner()
 		if danger then
 			carryBanner.BackgroundColor3 = C.red
 			carryBanner.TextColor3 = C.cream
-			carryBanner.Text = T("부지로 가져가요  ", "Bring it home  ") .. itemLabel(id)
+			carryBanner.Text = T("항구까지 가져가요  ", "Get it to the harbor  ") .. itemLabel(id) .. bagText()
 		else
 			carryBanner.BackgroundColor3 = C.cream
 			carryBanner.TextColor3 = C.ink
-			carryBanner.Text = T("안전 구역 · 내 부지로 가져가요  ", "Safe zone · bring it home  ") .. itemLabel(id)
+			-- 가방이 꽉 차서 못 넣었을 때만 머리에 인 채로 안전 구역에 있다
+			carryBanner.Text = T("가방이 꽉 찼어요 · 내 부지로 가져가요  ", "Bag full · bring it home  ") .. itemLabel(id)
 		end
 	elseif player:GetAttribute("Leading") then
 		-- 목장 동물을 데리고 다닐 때
@@ -1308,6 +1317,12 @@ local function updateCarryBanner()
 		local max = FarmData.maxFollowers(found)
 		carryBanner.Text = T("동물 " .. n .. "/" .. max .. " · 헛간 앞 우리로 데려가요", "Animals " .. n .. "/" .. max .. " · lead them into the pen")
 			.. (if n < max then T("  (더 잡을 수 있어요)", "  (catch more!)") else "")
+	elseif #seaBag > 0 then
+		-- 가방에 든 재료는 뜰채에 맞아도 안 떨어진다. 바다에서 더 모으거나 부지로 가져가면 된다.
+		carryBanner.Visible = true
+		carryBanner.BackgroundColor3 = C.cream
+		carryBanner.TextColor3 = C.ink
+		carryBanner.Text = T("가방 ", "Bag ") .. #seaBag .. "/" .. SeaData.BAG_MAX .. T(" · 더 모으거나 내 부지로 가져가요", " · fetch more or bring it home")
 	else
 		carryBanner.Visible = false
 	end
@@ -1340,6 +1355,40 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 			local tier = SeaData.NetTiers[info.tier]
 			toast(T("뜰채 " .. info.tier .. "단계!", "Net level " .. info.tier .. "!"), T("구역 도감 완성 · 밀치는 거리 " .. tier.range .. "칸", "Zone complete · reach " .. tier.range), true, 5)
 		end
+	elseif kind == "deliveredMany" and typeof(info) == "table" then
+		-- 가방째 배달: 재료 이름을 이어 붙이고 합계를 보여 준다
+		local counts, order, newCount = {}, {}, 0
+		for _, e in info.items do
+			if not counts[e.id] then
+				counts[e.id] = 0
+				table.insert(order, e.id)
+			end
+			counts[e.id] += 1
+			if e.isNew then
+				newCount += 1
+			end
+		end
+		local parts = {}
+		for _, id in order do
+			local entry = SeaData.byId[id]
+			table.insert(parts, (if entry then T(entry.item.name, entry.item.nameEn) else id) .. " " .. counts[id])
+		end
+		local title = T("재료 " .. #info.items .. "개 배달 완료", "Delivered " .. #info.items .. " ingredients")
+		if newCount > 0 then
+			title ..= T(" · 새 재료 " .. newCount .. "개!", " · " .. newCount .. " new!")
+		end
+		toast(title, table.concat(parts, ", ") .. "  +" .. Format.number(info.amount, true), newCount > 0, 4)
+		playSfx("win")
+		bumpCounter(1.2)
+		if info.tier then
+			local tier = SeaData.NetTiers[info.tier]
+			toast(T("뜰채 " .. info.tier .. "단계!", "Net level " .. info.tier .. "!"), T("구역 도감 완성 · 밀치는 거리 " .. tier.range .. "칸", "Zone complete · reach " .. tier.range), true, 5)
+		end
+	elseif kind == "bagged" and typeof(info) == "table" then
+		toast(T("가방에 넣었어요", "Into the bag"), itemLabel(info.id) .. "  (" .. info.count .. "/" .. info.max .. T(") · 이제 안 떨어져요", ") · safe now"), false, 2.5)
+		playSfx("tap")
+	elseif kind == "bagFull" then
+		toast(T("가방이 꽉 찼어요", "Bag is full"), T("내 부지로 가져가면 비워져요 (최대 " .. tostring(info) .. "개)", "Bring it home to empty it (max " .. tostring(info) .. ")"), false, 3)
 	elseif kind == "knocked" then
 		toast(T(tostring(info) .. "님 뜰채에 맞았어요", "Hit by " .. tostring(info)), T("들고 있던 재료를 떨어뜨렸어요", "You dropped your ingredient"), false)
 	elseif kind == "stunned" then
@@ -1591,6 +1640,11 @@ end)
 
 Remotes.State.OnClientEvent:Connect(function(snapshot)
 	found = snapshot.found or {}
+	local before = #seaBag
+	seaBag = snapshot.seaBag or {}
+	if #seaBag ~= before then
+		updateCarryBanner()
+	end
 	if panelHolder.Visible then
 		refreshIndex()
 	end
@@ -2036,6 +2090,8 @@ end
 
 local missionState = nil
 local missionLeft = 0
+local missionNext: number? = nil -- 셋 다 끝냈을 때 다음 세트까지 남은 초
+local missionRound = 1 -- 오늘 몇 번째 세트
 local missionFolded = false
 local missionPhoneOpen = false
 
@@ -2091,10 +2147,16 @@ local function refreshMissions()
 			r.fill.Size = UDim2.fromScale(math.clamp(slot.progress / def.target, 0, 1), 1)
 		end
 	end
-	local h = math.floor(missionLeft / 3600)
-	local mins = math.floor(missionLeft % 3600 / 60)
-	local reset = if h > 0 then T(h .. "시간 " .. mins .. "분 뒤 새 미션", "new in " .. h .. "h " .. mins .. "m") else T(mins .. "분 뒤 새 미션", "new in " .. mins .. "m")
-	missionInfo.Text = doneCount .. "/3 · " .. reset
+	if doneCount >= 3 and missionNext then
+		-- 다 끝냈으면 다음 세트까지 남은 시간
+		local h = math.floor(missionNext / 3600)
+		local mins = if h > 0 then math.floor(missionNext % 3600 / 60) else math.max(1, math.ceil(missionNext / 60)) -- "0분 뒤"로 보이지 않게
+		local reset = if h > 0 then T(h .. "시간 " .. mins .. "분 뒤 새 미션", "new in " .. h .. "h " .. mins .. "m") else T(mins .. "분 뒤 새 미션", "new in " .. mins .. "m")
+		missionInfo.Text = doneCount .. "/3 · " .. reset
+	else
+		-- 하는 중에는 오늘 몇 번째 세트인지
+		missionInfo.Text = doneCount .. "/3 · " .. T(missionRound .. "번째 세트", "set #" .. missionRound)
+	end
 end
 
 local function layoutMissions()
@@ -2182,10 +2244,16 @@ placeMissionToggle()
 Remotes.State.OnClientEvent:Connect(function(snapshot)
 	missionState = snapshot.missions
 	missionLeft = tonumber(snapshot.missionLeft) or 0
+	missionNext = tonumber(snapshot.missionNext)
+	missionRound = tonumber(snapshot.missionRound) or 1
 	refreshMissions()
 end)
 
 Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if kind == "missionNew" then
+		toast(T("새 미션이 나왔어요!", "New missions!"), T("오늘의 미션 " .. tostring(info) .. "번째 세트", "Today's set #" .. tostring(info)), true, 4)
+		playSfx("buy")
+	end
 	if kind == "missionDone" and typeof(info) == "table" then
 		local def = Missions.byId[info.id]
 		toast(T("미션 완료!", "Mission complete!"), (if def then T(def.ko, def.en) .. "  " else "") .. "+" .. Format.number(info.amount, true), true, 4)
