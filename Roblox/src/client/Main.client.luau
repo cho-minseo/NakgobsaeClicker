@@ -14,6 +14,18 @@ local Remotes = require(Shared.Remotes)
 local player = Players.LocalPlayer
 local T = Format.t
 
+-- 이름 뒤 "이/가": 마지막 글자에 받침이 있으면 "이", 없으면 "가" (한글이 아니면 "이(가)")
+local function subjectJosa(name: string): string
+	local last = 0
+	for _, code in utf8.codes(name) do
+		last = code
+	end
+	if last < 0xAC00 or last > 0xD7A3 then
+		return "이(가)"
+	end
+	return if (last - 0xAC00) % 28 > 0 then "이" else "가"
+end
+
 local C = {
 	cream = Color3.fromRGB(253, 246, 232),
 	creamDark = Color3.fromRGB(232, 214, 186),
@@ -389,7 +401,7 @@ speedRow.button.MouseButton1Click:Connect(function()
 	Remotes.Buy:FireServer("speed", 0)
 end)
 
-local emptyUpgrades = text({ Parent = list, Size = UDim2.new(1, 0, 0, 60), Color = C.inkSoft, TextSize = 15, Wrapped = true, AlignX = Enum.TextXAlignment.Center, Text = T("지금 살 수 있는 업그레이드가 없어요.\n건물을 더 모아 보세요!", "No upgrades right now.\nCollect more buildings!") })
+local emptyUpgrades = text({ Parent = list, Size = UDim2.new(1, 0, 0, 60), Color = C.inkSoft, TextSize = 15, Wrapped = true, AlignX = Enum.TextXAlignment.Center, Text = T("지금 살 수 있는 업그레이드가 없어요.\n냄비를 젓고 건물을 모으면 또 나와요!", "No upgrades right now.\nStir the pot and collect buildings to unlock more!") })
 emptyUpgrades.LayoutOrder = 999
 
 -- ---------------------------------------------------------------- 화면 갱신
@@ -401,8 +413,11 @@ local function styleRow(row: Row, affordable: boolean)
 end
 
 local function refreshStore()
-	buildingTab.BackgroundColor3 = if tab == "building" then C.cream else C.creamDark
-	upgradeTab.BackgroundColor3 = if tab == "upgrade" then C.cream else C.creamDark
+	-- 고른 탭은 ×1·×10·×100 버튼처럼 진하게 (상점 바탕이 크림색이라 크림색 탭은 묻혀서 반대 탭이 골라진 것처럼 보였다)
+	buildingTab.BackgroundColor3 = if tab == "building" then C.ink else C.creamDark
+	buildingTab.TextColor3 = if tab == "building" then C.cream else C.ink
+	upgradeTab.BackgroundColor3 = if tab == "upgrade" then C.ink else C.creamDark
+	upgradeTab.TextColor3 = if tab == "upgrade" then C.cream else C.ink
 	amountRow.Visible = tab == "building"
 	for amount, button in amountButtons do
 		button.BackgroundColor3 = if amount == buyAmount then C.ink else C.creamDark
@@ -2040,11 +2055,11 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 		bumpCounter(1.08)
 	elseif kind == "caught" then
 		local name = animalName(info.id)
-		toast(T(name .. " 잡았다!", "Caught a " .. name .. "!"), T("졸졸 따라와요 · " .. info.count .. "/" .. info.max .. " · 우리로 데려가요", "It follows you · " .. info.count .. "/" .. info.max .. " · lead it to the pen"), false, 2.5)
+		toast(T(name .. " 잡았어요!", "Caught a " .. name .. "!"), T("졸졸 따라와요 · " .. info.count .. "/" .. info.max .. " · 우리로 데려가요", "It follows you · " .. info.count .. "/" .. info.max .. " · lead it to the pen"), false, 2.5)
 		playSfx("buy")
 	elseif kind == "escaped" then
 		local name = animalName(info.id)
-		toast(T(name .. "이(가) 도망갔어요", "The " .. name .. " ran off"), T("너무 멀어지면 목장으로 돌아가요", "Animals go home if you get too far"), false, 3)
+		toast(T(name .. subjectJosa(name) .. " 도망갔어요", "The " .. name .. " ran off"), T("너무 멀어지면 목장으로 돌아가요", "Animals go home if you get too far"), false, 3)
 	elseif kind == "farmComplete" then
 		if info.zone == FarmData.FIELD then
 			toast(T("밭 도감 완성!", "Field complete!"), T("콤보 시간 " .. FarmData.Combo.window .. "초 → " .. FarmData.Perks.comboWindow .. "초", "Combo window " .. FarmData.Combo.window .. "s → " .. FarmData.Perks.comboWindow .. "s"), true, 5)
@@ -2055,7 +2070,7 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	elseif kind == "penned" then
 		local names, anyNew = {}, false
 		for _, row in info.items do
-			table.insert(names, farmLabel(row.id) .. (if row.isNew then T(" (처음 ×3)", " (new ×3)") else ""))
+			table.insert(names, farmLabel(row.id) .. (if row.isNew then T(" (처음이라 ×3)", " (first ×3)") else ""))
 			anyNew = anyNew or row.isNew
 		end
 		toast(if anyNew then T("새 재료 발견!", "New ingredient!") else T("우리에 넣었어요", "Penned!"), "+" .. Format.number(info.total, true) .. "  " .. table.concat(names, ", "), anyNew, 4)
@@ -2075,7 +2090,7 @@ local MISSION_W, ROW_H = 340, 30
 local missionCard = card({ Name = "Missions", Size = UDim2.fromOffset(MISSION_W, 40 + 3 * ROW_H + 15), Position = UDim2.new(0, 14, 1, -232), AnchorPoint = Vector2.new(0, 1), Depth = 5, Parent = gui })
 local missionHolder = missionCard.Parent :: Frame
 local missionHeader = make("TextButton", { Name = "Header", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Text = "", AutoButtonColor = false, Parent = missionCard })
-local missionTitle = text({ Parent = missionHeader, Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(14, 2), Font = TITLE_FONT, TextSize = 19, Text = T("오늘의 미션", "Daily missions") })
+local missionTitle = text({ Parent = missionHeader, Size = UDim2.new(0.5, 0, 1, 0), Position = UDim2.fromOffset(14, 2), Font = TITLE_FONT, TextSize = 19, Text = T("미션", "Missions") })
 local missionInfo = text({ Parent = missionHeader, Size = UDim2.new(0.5, -14, 1, 0), Position = UDim2.new(0.5, 0, 0, 2), TextSize = 13, Color = C.inkSoft, AlignX = Enum.TextXAlignment.Right, Text = "" })
 local missionClose = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -6, 0, 4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = "X", Visible = false, Parent = missionCard }, { corner(10) })
 
@@ -2251,7 +2266,7 @@ end)
 
 Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	if kind == "missionNew" then
-		toast(T("새 미션이 나왔어요!", "New missions!"), T("오늘의 미션 " .. tostring(info) .. "번째 세트", "Today's set #" .. tostring(info)), true, 4)
+		toast(T("새 미션이 나왔어요!", "New missions!"), T(tostring(info) .. "번째 세트예요", "Set #" .. tostring(info)), true, 4)
 		playSfx("buy")
 	end
 	if kind == "missionDone" and typeof(info) == "table" then
@@ -2268,7 +2283,7 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 			end)
 		end
 	elseif kind == "missionAll" and typeof(info) == "table" then
-		toast(T("오늘 미션 모두 끝!", "All missions done!"), T("보너스 +", "Bonus +") .. Format.number(info.amount, true) .. T(" · 내일 또 만나요", " · see you tomorrow"), true, 5)
+		toast(T("미션 세트 완료!", "Mission set complete!"), T("보너스 +", "Bonus +") .. Format.number(info.amount, true) .. T(" · 30분 안에 새 미션이 나와요", " · new missions within 30 min"), true, 5)
 		playSfx("win")
 		bumpCounter(1.3)
 	end
