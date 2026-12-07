@@ -11,7 +11,9 @@ export type State = { day: number, slots: { Slot }, bonus: boolean, round: numbe
 
 local defs: { Def } = {
 	{ id = "click300", kind = "click", target = 300, ko = "냄비 300번 누르기", en = "Tap the pot 300 times" },
+	{ id = "click500", kind = "click", target = 500, ko = "냄비 500번 누르기", en = "Tap the pot 500 times" },
 	{ id = "click800", kind = "click", target = 800, ko = "냄비 800번 누르기", en = "Tap the pot 800 times" },
+	{ id = "click1200", kind = "click", target = 1200, ko = "냄비 1200번 누르기", en = "Tap the pot 1200 times" },
 	{ id = "golden2", kind = "golden", target = 2, ko = "황금 낙곱새 2개 먹기", en = "Grab 2 golden stews" },
 	{ id = "buy10", kind = "buy", target = 10, ko = "건물 10채 사기", en = "Buy 10 buildings" },
 	{ id = "buy25", kind = "buy", target = 25, ko = "건물 25채 사기", en = "Buy 25 buildings" },
@@ -43,7 +45,7 @@ Missions.byId = byId
 
 -- 세 칸에 각각 어떤 미션이 들어갈 수 있는지
 local GROUPS: { { string } } = {
-	{ "click300", "click800" },
+	{ "click300", "click500", "click800", "click1200" },
 	{ "golden2", "buy10", "buy25", "play15" },
 	{ "sea_clam3", "sea_crab3", "sea_mussel2", "sea_octo2", "farm_onion5", "farm_bulb5", "farm_egg2", "farm_cheese2" },
 }
@@ -68,22 +70,33 @@ function Missions.secondsLeft(now: number?): number
 	return 86400 - t % 86400
 end
 
--- 날짜·사람·세트 번호에 따라 늘 같은 3개 (다시 들어와도 그대로). avoid에 든 미션(직전 세트)은 고르지 않는다.
-function Missions.newState(day: number, userId: number, round: number?, avoid: { [string]: boolean }?): State
+-- 칸마다 그날 미션 순서를 섞어 두고 세트마다 하나씩 꺼낸다. 그 칸의 미션을 한 번씩 다 쓰기 전에는 같은 것이 다시 나오지 않고,
+-- 다 쓰면 새로 섞되 바로 앞 세트와 같은 것으로 시작하지 않는다. 날짜·사람·세트 번호만으로 정해져서 다시 들어와도 그대로다.
+local function pick(group: { string }, day: number, userId: number, slot: number, round: number): string
+	local n = #group
+	local cycle = (round - 1) // n
+	local last: string? = nil
+	local order: { string } = {}
+	for c = 0, cycle do
+		order = table.clone(group)
+		local rng = Random.new(day * 7919 + userId % 1000003 + slot * 104729 + c * 15485863)
+		for i = n, 2, -1 do
+			local j = rng:NextInteger(1, i)
+			order[i], order[j] = order[j], order[i]
+		end
+		if n > 1 and order[1] == last then
+			order[1], order[2] = order[2], order[1]
+		end
+		last = order[n]
+	end
+	return order[(round - 1) % n + 1]
+end
+
+function Missions.newState(day: number, userId: number, round: number?): State
 	local r = round or 1
-	local rng = Random.new(day * 7919 + userId % 1000003 + (r - 1) * 104729)
 	local slots = {}
-	for _, group in GROUPS do
-		local choices = {}
-		for _, id in group do
-			if not (avoid and avoid[id]) then
-				table.insert(choices, id)
-			end
-		end
-		if #choices == 0 then
-			choices = group
-		end
-		table.insert(slots, { id = choices[rng:NextInteger(1, #choices)], progress = 0, done = false })
+	for index, group in GROUPS do
+		table.insert(slots, { id = pick(group, day, userId, index, r), progress = 0, done = false })
 	end
 	return { day = day, slots = slots, bonus = false, round = r }
 end

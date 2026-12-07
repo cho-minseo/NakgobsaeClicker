@@ -2106,6 +2106,7 @@ end
 local missionState = nil
 local missionLeft = 0
 local missionNext: number? = nil -- 셋 다 끝냈을 때 다음 세트까지 남은 초
+local missionNextAt: number? = nil -- 위 값을 받은 순간 기준으로 다음 세트가 나오는 os.clock() 시각 (초마다 줄어드는 시계용)
 local missionRound = 1 -- 오늘 몇 번째 세트
 local missionFolded = false
 local missionPhoneOpen = false
@@ -2162,12 +2163,12 @@ local function refreshMissions()
 			r.fill.Size = UDim2.fromScale(math.clamp(slot.progress / def.target, 0, 1), 1)
 		end
 	end
-	if doneCount >= 3 and missionNext then
-		-- 다 끝냈으면 다음 세트까지 남은 시간
-		local h = math.floor(missionNext / 3600)
-		local mins = if h > 0 then math.floor(missionNext % 3600 / 60) else math.max(1, math.ceil(missionNext / 60)) -- "0분 뒤"로 보이지 않게
-		local reset = if h > 0 then T(h .. "시간 " .. mins .. "분 뒤 새 미션", "new in " .. h .. "h " .. mins .. "m") else T(mins .. "분 뒤 새 미션", "new in " .. mins .. "m")
-		missionInfo.Text = doneCount .. "/3 · " .. reset
+	if doneCount >= 3 and missionNextAt then
+		-- 다 끝냈으면 다음 세트까지 남은 시간을 초 단위로 (황금 낙곱새 시계처럼 29:59 → 0:00)
+		local left = math.max(0, math.ceil(missionNextAt - os.clock()))
+		local h = left // 3600
+		local clock = if h > 0 then string.format("%d:%02d:%02d", h, left % 3600 // 60, left % 60) else string.format("%d:%02d", left // 60, left % 60)
+		missionInfo.Text = T("새 미션까지 ", "New in ") .. clock
 	else
 		-- 하는 중에는 오늘 몇 번째 세트인지
 		missionInfo.Text = doneCount .. "/3 · " .. T(missionRound .. "번째 세트", "set #" .. missionRound)
@@ -2256,10 +2257,21 @@ end
 layoutMissions()
 placeMissionToggle()
 
+-- 다음 세트를 기다리는 동안 머리글 시계를 1초마다 줄인다 (서버 동기화 사이에도 움직이게)
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if missionNextAt and missionState then
+			refreshMissions()
+		end
+	end
+end)
+
 Remotes.State.OnClientEvent:Connect(function(snapshot)
 	missionState = snapshot.missions
 	missionLeft = tonumber(snapshot.missionLeft) or 0
 	missionNext = tonumber(snapshot.missionNext)
+	missionNextAt = if missionNext then os.clock() + missionNext else nil
 	missionRound = tonumber(snapshot.missionRound) or 1
 	refreshMissions()
 end)

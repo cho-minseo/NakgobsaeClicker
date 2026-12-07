@@ -186,13 +186,14 @@ local function ensureMissions(player: Player, session: Session): Missions.State
 		m = Missions.newState(today, player.UserId)
 		session.state.missions = m
 		session.dirty = true
-	elseif m.nextAt and os.time() >= m.nextAt then
+	elseif not m.nextAt and m.bonus then
+		-- 30분 새 세트가 생기기 전에 셋 다 끝낸 세이브: 다음 세트 시각이 없어 자정까지 멈춰 있었다 → 지금부터 30분 뒤
+		m.nextAt = os.time() + Missions.REFILL_SECONDS
+		session.dirty = true
+	end
+	if m.nextAt and os.time() >= m.nextAt then
 		-- 다 끝내고 30분이 지났으면 오늘의 다음 세트
-		local previous = {}
-		for _, slot in m.slots do
-			previous[slot.id] = true
-		end
-		m = Missions.newState(today, player.UserId, (m.round or 1) + 1, previous)
+		m = Missions.newState(today, player.UserId, (m.round or 1) + 1)
 		session.state.missions = m
 		session.dirty = true
 		Remotes.Announce:FireClient(player, "missionNew", m.round)
