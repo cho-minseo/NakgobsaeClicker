@@ -19,6 +19,7 @@ local Decor = require(script.Parent.Decor)
 local Leaderboard = require(script.Parent.Leaderboard)
 local Missions = require(Shared.Missions)
 local SeaData = require(Shared.SeaData)
+local Helpers = require(script.Parent.Helpers)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
@@ -34,6 +35,17 @@ local FRIEND_BOOST_MAX = 0.3
 local OFFLINE_RATE = 0.5
 local OFFLINE_MAX_SECONDS = 8 * 3600
 local OFFLINE_MIN_SECONDS = 60
+-- 이웃 냄비 저어 주기: 누가 내 냄비를 젓는 동안(마지막으로 누른 뒤 HELP_WINDOW초) 생산 +20%. 여러 명이어도 +20%까지.
+local HELP_BOOST = 0.2
+local HELP_WINDOW = 3
+-- 남의 부지를 그날 처음 도와주면 덤: 내 초당 생산 × 이만큼 (막 시작한 사람도 받을 만큼은 준다)
+local HELP_TIP_SECONDS = 60
+local HELP_TIP_MIN = 50
+-- 엄마·친구 도우미: 최근 HELPER_QUIET초 동안 진짜 사람이 안 도와줬으면 가끔 와서 HELPER_STAY초 동안 저어 준다
+local HELPER_FIRST = { 240, 360 } -- 들어와서 첫 방문까지
+local HELPER_INTERVAL = { 540, 660 } -- 그다음 방문 간격 (약 10분)
+local HELPER_STAY = 60
+local HELPER_QUIET = 600
 
 type Session = {
 	state: Economy.State,
@@ -48,9 +60,20 @@ type Session = {
 	goldenRemove: (() -> ())?, -- 지금 떠 있는 내 황금 낙곱새 (없으면 nil)
 	friendBoost: number, -- 친구 부스트 (0.2 = +20%)
 	doubleIncome: boolean, -- 낙곱새 2배 게임패스
+	helpedUntil: number, -- 이 시각(os.clock)까지 누가 내 냄비를 젓는 중 → 생산 +20%
+	helperName: string?, -- 지금 젓고 있는 사람 이름 (화면 표시용)
+	lastHumanHelp: number, -- 진짜 사람이 마지막으로 도와준 시각 (os.clock, 없으면 -무한)
+	helpToastAt: number, -- "누가 도와주고 있어요" 알림을 마지막으로 띄운 시각 (너무 자주 안 띄우게)
+	nextHelperAt: number, -- 다음 엄마·친구 방문 시각 (os.clock)
+	helperRemove: (() -> ())?, -- 지금 와 있는 도우미 (없으면 nil)
+	helperKind: number, -- 다음에 올 도우미 (Helpers.kinds 번호, 번갈아)
 }
 
 local sessions: { [Player]: Session } = {}
+-- 아래 "함께 장사하기"에서 채운다 (디버그 명령과 냄비 클릭이 먼저 이름을 알아야 해서 미리 선언)
+local helpedByHuman: (Player, Session, string) -> ()
+local receiveHeart: (Player, Session, string) -> ()
+local helperVisit: (Player, Session) -> ()
 
 Format.setEnglish(false)
 Plots.init()
@@ -70,9 +93,13 @@ local function incomeMult(session: Session): number
 	return pass * Economy.rebirthMultiplier(session.state.rebirths)
 end
 
+local function helpBoost(session: Session): number
+	return if os.clock() < session.helpedUntil then HELP_BOOST else 0
+end
+
 local function cpsNow(session: Session): number
 	local frenzy = if session.frenzyLeft > 0 then GameData.frenzyMultiplier else 1
-	return session.production.cps * frenzy * (1 + session.friendBoost) * incomeMult(session)
+	return session.production.cps * frenzy * (1 + session.friendBoost + helpBoost(session)) * incomeMult(session)
 end
 
 local function randomBetween(range: { number }): number
@@ -93,6 +120,9 @@ local function snapshot(session: Session)
 		cps = cpsNow(session),
 		frenzy = session.frenzyLeft,
 		friendBoost = session.friendBoost,
+		helpBoost = helpBoost(session),
+		helpedBy = if helpBoost(session) > 0 then session.helperName else nil,
+		hearts = s.hearts,
 		found = s.found,
 		seaBag = s.seaBag,
 		speedLevel = s.speedLevel,
@@ -329,6 +359,66 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passI
 	end
 end)
 
+-- ---------------------------------------------------------------- 함께 장사하기 (저어 주기 · 하트 · 엄마·친구 도우미)
+-- 오늘 도와준 부지·하트 남긴 부지 목록 (한국 날짜가 바뀌면 비운다)
+local function socialToday(state: Economy.State): { day: number, helped: { number }, hearted: { number } }
+	local today = Missions.today()
+	if not state.social or state.social.day ~= today then
+		state.social = { day = today, helped = {}, hearted = {} }
+	end
+	return state.social :: any
+end
+
+-- 누군가(진짜 사람) 내 냄비를 한 번 저었다 → HELP_WINDOW초 동안 +20%
+function helpedByHuman(host: Player, hostSession: Session, name: string)
+	local was = os.clock() < hostSession.helpedUntil
+	hostSession.helpedUntil = math.max(hostSession.helpedUntil, os.clock() + HELP_WINDOW)
+	hostSession.helperName = name
+	hostSession.lastHumanHelp = os.clock()
+	if not was then
+		sync(host, hostSession)
+		if os.clock() - hostSession.helpToastAt > 30 then
+			hostSession.helpToastAt = os.clock()
+			Remotes.Announce:FireClient(host, "helped", { name = name, boost = HELP_BOOST })
+		end
+	end
+end
+
+-- 내 부지에 하트가 왔다 (보상 없이 간판 숫자와 알림만)
+function receiveHeart(host: Player, hostSession: Session, name: string)
+	hostSession.state.hearts += 1
+	hostSession.dirty = true
+	Plots.setHearts(hostSession.plot, hostSession.state.hearts)
+	Remotes.Announce:FireClient(host, "heartGot", { name = name, total = hostSession.state.hearts })
+	sync(host, hostSession)
+end
+
+-- 엄마·친구가 와서 HELPER_STAY초 동안 냄비를 저어 준다 (번갈아 온다)
+function helperVisit(player: Player, session: Session)
+	local kind = Helpers.kinds[session.helperKind] or Helpers.kinds[1]
+	session.helperKind = session.helperKind % #Helpers.kinds + 1
+	session.nextHelperAt = math.huge -- 가고 나서 다시 정한다
+	local plot = session.plot
+	session.helpedUntil = math.max(session.helpedUntil, os.clock() + HELPER_STAY)
+	session.helperName = kind.name
+	sync(player, session)
+	Remotes.Announce:FireClient(player, "helperCame", { name = kind.name, nameEn = kind.nameEn, seconds = HELPER_STAY, boost = HELP_BOOST })
+	-- 평상 옆(냄비를 보고 선 기준 왼쪽) 땅 위
+	local stand = (plot.origin * CFrame.new(9.3, 0, -30)).Position
+	local remove = Helpers.spawn(kind, stand, plot.pot.Position, plot.model)
+	session.helperRemove = remove
+	task.delay(HELPER_STAY, function()
+		if session.helperRemove == remove then
+			remove()
+			session.helperRemove = nil
+			session.nextHelperAt = os.clock() + randomBetween(HELPER_INTERVAL)
+			if sessions[player] == session then
+				sync(player, session)
+			end
+		end
+	end)
+end
+
 -- ---------------------------------------------------------------- 친구 부스트
 -- 친구 여부는 로블록스 서버에 물어봐야 해서 느리다. 한 번 물어본 짝은 기억해 둔다.
 local friendCache: { [string]: boolean } = {}
@@ -426,6 +516,13 @@ local function onPlayerAdded(player: Player)
 		goldenRemove = nil,
 		friendBoost = 0,
 		doubleIncome = false,
+		helpedUntil = 0,
+		helperName = nil,
+		lastHumanHelp = -math.huge,
+		helpToastAt = -math.huge,
+		nextHelperAt = os.clock() + randomBetween(HELPER_FIRST),
+		helperRemove = nil,
+		helperKind = math.random(1, #Helpers.kinds),
 	}
 	sessions[player] = session
 	ensureMissions(player, session)
@@ -444,6 +541,7 @@ local function onPlayerAdded(player: Player)
 	Economy.noteBest(state)
 	Plots.refresh(plot, state.buildings, false, state.bestStages)
 	Plots.setRebirths(plot, state.rebirths)
+	Plots.setHearts(plot, state.hearts)
 	Decor.load(plot, state.decor)
 	sync(player, session)
 	task.spawn(refreshFriendBoosts)
@@ -558,9 +656,40 @@ local function onPlayerAdded(player: Player)
 				recalc(session)
 				Plots.refresh(session.plot, session.state.buildings, false, session.state.bestStages)
 				Plots.setRebirths(session.plot, 0)
+				Plots.setHearts(session.plot, 0)
 				updateRebirthTag(player, 0)
 				Decor.load(session.plot, session.state.decor)
 				sync(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugHelper", "mom"|"friend"): 엄마·친구 도우미를 지금 부른다
+		player:GetAttributeChangedSignal("DebugHelper"):Connect(function()
+			local id = player:GetAttribute("DebugHelper")
+			if id then
+				player:SetAttribute("DebugHelper", nil)
+				for i, kind in Helpers.kinds do
+					if kind.id == id then
+						session.helperKind = i
+					end
+				end
+				session.lastHumanHelp = -math.huge
+				session.nextHelperAt = 0
+			end
+		end)
+		-- player:SetAttribute("DebugHelpedBy", "이름"): 그 이름의 이웃이 내 냄비를 한 번 저어 준 것처럼
+		player:GetAttributeChangedSignal("DebugHelpedBy"):Connect(function()
+			local name = player:GetAttribute("DebugHelpedBy")
+			if name then
+				player:SetAttribute("DebugHelpedBy", nil)
+				helpedByHuman(player, session, tostring(name))
+			end
+		end)
+		-- player:SetAttribute("DebugHeartFrom", "이름"): 그 이름의 이웃이 하트를 남긴 것처럼
+		player:GetAttributeChangedSignal("DebugHeartFrom"):Connect(function()
+			local name = player:GetAttribute("DebugHeartFrom")
+			if name then
+				player:SetAttribute("DebugHeartFrom", nil)
+				receiveHeart(player, session, tostring(name))
 			end
 		end)
 	end
@@ -602,6 +731,10 @@ local function onPlayerRemoving(player: Player)
 	if session and session.goldenRemove then
 		session.goldenRemove()
 	end
+	if session and session.helperRemove then
+		session.helperRemove()
+		session.helperRemove = nil
+	end
 	if session and session.plot then
 		Decor.clear(session.plot)
 	end
@@ -618,20 +751,20 @@ for _, player in Players:GetPlayers() do
 	task.spawn(onPlayerAdded, player)
 end
 
--- 냄비 클릭: 자기 부지 냄비만 된다. 남의 냄비는 눌러도 아무 일 없음.
-for _, plotModel in workspace:WaitForChild("Plots"):GetChildren() do
-	local pot = plotModel:FindFirstChild("Pot")
-	local click = pot and pot:FindFirstChildOfClass("ClickDetector")
-	if not click then
-		continue
-	end
+-- 냄비 클릭: 내 냄비를 누르면 내가 벌고, 남의 냄비를 누르면 "저어 주기"
+-- (나는 내 냄비를 누른 것과 똑같이 벌고, 주인은 젓는 동안 생산 +20%)
+for _, plot in Plots.all() do
+	local click = plot.click
 	click.MouseClick:Connect(function(player)
 		local session = sessions[player]
-		if not session or session.plot.click ~= click then
+		if not session or session.clickTokens < 1 then
 			return
 		end
-		if session.clickTokens < 1 then
-			return
+		local host = plot.owner
+		local helping = session.plot ~= plot
+		local hostSession = host and sessions[host]
+		if helping and (not hostSession or host == player) then
+			return -- 빈 부지 냄비
 		end
 		session.clickTokens -= 1
 		local amount = Economy.perClick(session.production) * incomeMult(session) * clickFrenzy(session)
@@ -639,8 +772,44 @@ for _, plotModel in workspace:WaitForChild("Plots"):GetChildren() do
 		session.state.handmade += amount
 		session.state.clicks += 1
 		session.dirty = true
-		Remotes.Clicked:FireClient(player, amount)
+		Remotes.Clicked:FireClient(player, amount, if helping then plot.pot else nil)
 		missionProgress(player, session, "click", 1)
+		if helping and host and hostSession then
+			helpedByHuman(host, hostSession, player.DisplayName)
+			-- 이 부지를 오늘 처음 도와줬으면 덤
+			local social = socialToday(session.state)
+			if not table.find(social.helped, host.UserId) and #social.helped < 100 then
+				table.insert(social.helped, host.UserId)
+				local tip = math.floor(math.max(session.production.cps * HELP_TIP_SECONDS, HELP_TIP_MIN) * incomeMult(session))
+				earn(session, tip)
+				Remotes.Announce:FireClient(player, "helpTip", { name = host.DisplayName, amount = tip })
+				sync(player, session)
+			end
+		end
+	end)
+end
+
+-- ---------------------------------------------------------------- 하트
+for _, plot in Plots.all() do
+	plot.heartPrompt.Triggered:Connect(function(player)
+		local session = sessions[player]
+		local host = plot.owner
+		local hostSession = host and sessions[host]
+		if not session or not host or not hostSession or host == player then
+			return
+		end
+		local social = socialToday(session.state)
+		if table.find(social.hearted, host.UserId) then
+			Remotes.Announce:FireClient(player, "heartAlready", { name = host.DisplayName })
+			return
+		end
+		if #social.hearted >= 100 then
+			return
+		end
+		table.insert(social.hearted, host.UserId)
+		session.dirty = true
+		Remotes.Announce:FireClient(player, "heartSent", { name = host.DisplayName })
+		receiveHeart(host, hostSession, player.DisplayName)
 	end)
 end
 
@@ -831,6 +1000,13 @@ RunService.Heartbeat:Connect(function(dt)
 			session.frenzyLeft = math.max(0, session.frenzyLeft - dt)
 			if session.frenzyLeft == 0 then
 				sync(player, session) -- 대박 장사가 끝나면 화면 숫자를 바로 맞춘다
+			end
+		end
+		if not session.helperRemove and os.clock() >= session.nextHelperAt then
+			if os.clock() - session.lastHumanHelp < HELPER_QUIET then
+				session.nextHelperAt = os.clock() + 120 -- 이웃이 도와주고 있으니 나중에 다시 본다
+			else
+				helperVisit(player, session)
 			end
 		end
 		if not session.goldenRemove then

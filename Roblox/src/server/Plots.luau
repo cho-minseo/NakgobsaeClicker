@@ -42,6 +42,8 @@ export type Plot = {
 	pot: BasePart,
 	click: ClickDetector,
 	signs: { TextLabel }, -- 간판 앞면·뒷면 글씨
+	heartPrompt: ProximityPrompt, -- 간판 앞에서 "하트 남기기" (주인이 있을 때만 켜진다)
+	hearts: number, -- 간판에 보여 줄 하트 수
 	slots: { Model },
 	stages: { number },
 	ghosts: { number }, -- 칸마다 흐릿하게 보여 주는 단계 (0 = 흐릿한 모습 없음)
@@ -264,6 +266,17 @@ local function buildPlot(index: number): Plot
 		table.insert(signs, text_)
 	end
 
+	-- 하트: 남의 부지 간판 앞에 가면 뜨는 버튼. 주인 화면에서는 클라이언트가 자기 것만 끈다.
+	local heartPrompt = Instance.new("ProximityPrompt")
+	heartPrompt.Name = "HeartPrompt"
+	heartPrompt.ActionText = "♥ 하트 남기기"
+	heartPrompt:SetAttribute("ActionTextEn", "♥ Leave a heart")
+	heartPrompt.HoldDuration = 0
+	heartPrompt.MaxActivationDistance = 14
+	heartPrompt.RequiresLineOfSight = false
+	heartPrompt.Enabled = false
+	heartPrompt.Parent = board
+
 	local spawn = Instance.new("Part")
 	spawn.Name = "Spawn"
 	spawn.Anchored = true
@@ -292,6 +305,8 @@ local function buildPlot(index: number): Plot
 		pot = pot,
 		click = click,
 		signs = signs,
+		heartPrompt = heartPrompt,
+		hearts = 0,
 		slots = slots,
 		stages = table.create(#GameData.buildings, 0),
 		ghosts = table.create(#GameData.buildings, 0),
@@ -487,18 +502,37 @@ function Plots.init()
 	end
 end
 
-local function ownerTitle(player: Player): string
-	return player.DisplayName .. "의 낙곱새집"
+local function writeSign(plot: Plot)
+	local owner = plot.owner
+	for _, s in plot.signs do
+		if not owner then
+			s.Text = "빈 부지"
+			s:SetAttribute("TextEn", "Empty plot")
+		else
+			local heart = if plot.hearts > 0 then "  ♥" .. plot.hearts else ""
+			s:SetAttribute("TextEn", owner.DisplayName .. "'s Stew House" .. heart)
+			s.Text = owner.DisplayName .. "의 낙곱새집" .. heart
+		end
+	end
+end
+
+-- 간판 끝에 하트 수를 붙인다 (0이면 안 붙인다)
+function Plots.setHearts(plot: Plot, hearts: number)
+	plot.hearts = hearts
+	writeSign(plot)
+end
+
+function Plots.all(): { Plot }
+	return plots
 end
 
 function Plots.claim(player: Player): Plot?
 	for _, plot in plots do
 		if plot.owner == nil then
 			plot.owner = player
-			for _, s in plot.signs do
-				s:SetAttribute("TextEn", player.DisplayName .. "'s Stew House")
-				s.Text = ownerTitle(player)
-			end
+			plot.hearts = 0
+			writeSign(plot)
+			plot.heartPrompt.Enabled = true
 			plot.model:SetAttribute("OwnerUserId", player.UserId)
 			player:SetAttribute("PlotIndex", plot.index)
 			-- 빈 칸마다 공사 터 (산 건물은 곧 refresh가 덮어쓴다)
@@ -517,10 +551,9 @@ function Plots.release(player: Player)
 	for _, plot in plots do
 		if plot.owner == player then
 			plot.owner = nil
-			for _, s in plot.signs do
-				s:SetAttribute("TextEn", "Empty plot")
-				s.Text = "빈 부지"
-			end
+			plot.hearts = 0
+			writeSign(plot)
+			plot.heartPrompt.Enabled = false
 			plot.model:SetAttribute("OwnerUserId", nil)
 			for i in plot.slots do
 				plot.stages[i] = 0

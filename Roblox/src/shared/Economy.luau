@@ -21,6 +21,8 @@ export type State = {
 	musicOff: boolean?, -- 배경 음악을 껐는지 (다시 들어와도 그대로)
 	tutorialDone: boolean?, -- 처음 해 보기 안내를 끝냈거나 건너뛰었는지
 	seaBag: { { id: string, zone: number } }, -- 바다 가방: 안전 구역까지 가져온 재료 (부지에 오면 낙곱새로 바뀐다)
+	hearts: number, -- 다른 사람들이 내 부지에 남긴 하트 (환생해도 남는다)
+	social: { day: number, helped: { number }, hearted: { number } }?, -- 오늘 냄비를 도와준(첫 도움 덤을 받은) 주인 · 하트를 남긴 주인 UserId
 	bestStages: { number }, -- 건물마다 지금까지 가장 크게 지어 본 단계 (환생해도 남아서, 부지에 흐릿한 모습으로 보여 준다)
 }
 
@@ -59,7 +61,7 @@ function Economy.newState(): State
 	for i = 1, #GameData.upgrades do
 		upgrades[i] = false
 	end
-	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0, rebirths = 0, runBaked = 0, decor = {}, bestStages = best, seaBag = {} }
+	return { cookies = 0, totalBaked = 0, handmade = 0, clicks = 0, playTime = 0, buildings = buildings, upgrades = upgrades, found = {}, speedLevel = 0, rebirths = 0, runBaked = 0, decor = {}, bestStages = best, seaBag = {}, hearts = 0 }
 end
 
 -- 지금 건물 개수로 "가장 크게 지어 본 단계"를 올린다 (내려가지는 않는다)

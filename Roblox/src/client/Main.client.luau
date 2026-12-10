@@ -524,8 +524,10 @@ RunService.RenderStepped:Connect(function(dt)
 	cookiesShown += state.cps * dt
 	counterValue.Text = Format.number(cookiesShown) .. " " .. T(GameData.currencyName, "stew")
 	local boost = state.friendBoost or 0
+	local help = state.helpBoost or 0
 	counterCps.Text = T("초당 ", "per second: ") .. Format.number(state.cps, true)
 		.. (if boost > 0 then T(" · 친구 부스트 +", " · Friend boost +") .. math.floor(boost * 100 + 0.5) .. "%" else "")
+		.. (if help > 0 then T(" · 젓는 중 +", " · Stirring +") .. math.floor(help * 100 + 0.5) .. "%" else "")
 
 	-- 황금 낙곱새 카운트다운: 내 부지 / 광장(두 명 이상일 때)
 	local GOLD = '<font color="#C46E00">'
@@ -561,8 +563,9 @@ local function myPot(): BasePart?
 	return plot and plot:FindFirstChild("Pot") :: BasePart?
 end
 
-local function floatText(amount: number)
-	local pot = myPot()
+-- pot: 남의 냄비를 저어 줄 때는 그 냄비 (없으면 내 냄비)
+local function floatText(amount: number, potArg: BasePart?)
+	local pot = potArg or myPot()
 	if not pot then
 		return
 	end
@@ -595,8 +598,8 @@ local function floatText(amount: number)
 end
 
 local squashing = false
-local function squashPot()
-	local pot = myPot()
+local function squashPot(potArg: BasePart?)
+	local pot = potArg or myPot()
 	if not pot or squashing then
 		return
 	end
@@ -633,9 +636,9 @@ local function squashPot()
 	squashing = false
 end
 
-Remotes.Clicked.OnClientEvent:Connect(function(amount)
-	floatText(amount)
-	task.spawn(squashPot)
+Remotes.Clicked.OnClientEvent:Connect(function(amount, pot)
+	floatText(amount, pot)
+	task.spawn(squashPot, pot)
 end)
 
 Remotes.Purchased.OnClientEvent:Connect(function()
@@ -800,8 +803,8 @@ end
 
 -- 냄비에서 국물 방울이 튄다. 내 화면에서만 만드는 효과라 서버·네트워크를 쓰지 않는다.
 local splash: ParticleEmitter? = nil
-local function potSplash()
-	local pot = myPot()
+local function potSplash(potArg: BasePart?)
+	local pot = potArg or myPot()
 	if not pot then
 		return
 	end
@@ -826,9 +829,9 @@ local function potSplash()
 	(splash :: ParticleEmitter):Emit(7)
 end
 
-Remotes.Clicked.OnClientEvent:Connect(function()
+Remotes.Clicked.OnClientEvent:Connect(function(_, pot)
 	playSfx("pop", 0.12)
-	potSplash()
+	potSplash(pot)
 	bumpCounter(1.06)
 end)
 
@@ -2284,6 +2287,58 @@ Remotes.State.OnClientEvent:Connect(function(snapshot)
 	missionReward = snapshot.missionReward
 	refreshMissions()
 end)
+
+-- ---------------------------------------------------------------- 함께 장사하기 알림
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if type(info) ~= "table" then
+		return
+	end
+	local name = tostring(info.name or "")
+	if kind == "helped" then
+		toast(T(name .. "님이 냄비를 저어 주고 있어요!", name .. " is stirring your pot!"), T("젓는 동안 생산 +20%", "+20% income while they stir"), true, 4)
+	elseif kind == "helperCame" then
+		local who = T(name, tostring(info.nameEn or name))
+		toast(T(who .. subjectJosa(who) .. " 냄비를 저어 주러 왔어요!", who .. " came to stir your pot!"), T("1분 동안 생산 +20%", "+20% income for 1 min"), true, 5)
+	elseif kind == "helpTip" then
+		toast(T(name .. "님 냄비를 도와줬어요!", "You helped " .. name .. "!"), T("오늘 첫 도움 덤 +", "First help today +") .. Format.number(info.amount or 0, true), true, 4)
+		playSfx("win")
+	elseif kind == "heartSent" then
+		toast(T(name .. "님 가게에 하트를 남겼어요 ♥", "You left a heart for " .. name .. " ♥"), T("내일 또 남길 수 있어요", "You can leave another tomorrow"), false, 3)
+	elseif kind == "heartAlready" then
+		toast(T("오늘은 이미 하트를 남겼어요", "Already left a heart today"), T("내일 또 남길 수 있어요", "Come back tomorrow"), false, 3)
+	elseif kind == "heartGot" then
+		toast(T(name .. "님이 하트를 남겼어요 ♥", name .. " left you a heart ♥"), T("지금까지 ♥ ", "Total ♥ ") .. tostring(info.total or 0), true, 4)
+		playSfx("win")
+	end
+end)
+
+-- 내 부지 간판의 "하트 남기기"는 내 화면에서만 끈다 (남들 화면에서는 켜져 있어야 하니 서버는 그대로 둔다)
+local function hideOwnHeartPrompt()
+	local index = player:GetAttribute("PlotIndex")
+	local plots = workspace:FindFirstChild("Plots")
+	if not plots then
+		return
+	end
+	for _, plotModel in plots:GetChildren() do
+		local prompt = plotModel:FindFirstChild("HeartPrompt", true)
+		if prompt and prompt:IsA("ProximityPrompt") then
+			local mine = plotModel.Name == "Plot" .. tostring(index)
+			if mine then
+				prompt.Enabled = false
+				if not prompt:GetAttribute("WatchedMine") then
+					prompt:SetAttribute("WatchedMine", true)
+					prompt:GetPropertyChangedSignal("Enabled"):Connect(function()
+						if prompt.Enabled and plotModel.Name == "Plot" .. tostring(player:GetAttribute("PlotIndex")) then
+							prompt.Enabled = false
+						end
+					end)
+				end
+			end
+		end
+	end
+end
+player:GetAttributeChangedSignal("PlotIndex"):Connect(hideOwnHeartPrompt)
+task.defer(hideOwnHeartPrompt)
 
 Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	if kind == "missionNew" then

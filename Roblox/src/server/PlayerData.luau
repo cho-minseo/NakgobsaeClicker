@@ -96,6 +96,8 @@ local function serialize(state: Economy.State)
 		missions = state.missions,
 		musicOff = if state.musicOff then true else nil,
 		tutorialDone = if state.tutorialDone then true else nil,
+		hearts = if state.hearts > 0 then state.hearts else nil,
+		social = state.social,
 		-- 바다 가방은 "id:구역" 글자로
 		bag = (function()
 			local list = {}
@@ -186,6 +188,22 @@ local function deserialize(data): Economy.State
 		if entry and not entry.treasure and #state.seaBag < SeaData.BAG_MAX then
 			table.insert(state.seaBag, { id = id :: string, zone = math.clamp(tonumber(zone) :: number, 1, #SeaData.zones) })
 		end
+	end
+	state.hearts = math.max(0, math.floor(tonumber(data.hearts) or 0))
+	-- 오늘 도와준 부지·하트 남긴 부지 (UserId 숫자 목록). 모양이 이상하면 버린다.
+	local social = data.social
+	if type(social) == "table" and type(social.day) == "number" then
+		local function ids(list): { number }
+			local out = {}
+			for _, v in (if type(list) == "table" then list else {}) do
+				local n = tonumber(v)
+				if n and #out < 100 then
+					table.insert(out, math.floor(n))
+				end
+			end
+			return out
+		end
+		state.social = { day = social.day, helped = ids(social.helped), hearted = ids(social.hearted) }
 	end
 	-- 안내가 생기기 전부터 하던 사람(환생했거나, 재료를 가져와 봤거나, 많이 번 사람)은 안내를 다시 보여 주지 않는다
 	state.tutorialDone = data.tutorialDone == true or state.rebirths > 0 or next(state.found) ~= nil or state.totalBaked >= 1e5
