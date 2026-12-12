@@ -10,6 +10,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local FarmData = require(Shared.FarmData)
+local DecorModels = require(Shared.DecorModels)
 local SeaData = require(Shared.SeaData)
 local Remotes = require(Shared.Remotes)
 
@@ -435,11 +436,14 @@ local function buildField()
 	fieldHi = FIELD_CENTER + Vector3.new(w / 2, 0, d / 2)
 	-- 허수아비
 	local scare = FIELD_CENTER + Vector3.new(w / 2 + 4, 0.5, -d / 2 - 2)
-	part({ Name = "Scarecrow", Size = Vector3.new(0.5, 7, 0.5), CFrame = CFrame.new(scare + Vector3.new(0, 3.5, 0)), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
-	part({ Name = "Scarecrow", Size = Vector3.new(5, 0.4, 0.4), CFrame = CFrame.new(scare + Vector3.new(0, 5, 0)), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
-	part({ Name = "Scarecrow", Shape = Enum.PartType.Ball, Size = Vector3.new(1.6, 1.6, 1.6), CFrame = CFrame.new(scare + Vector3.new(0, 7.2, 0)), Color = COLORS.hay, Material = Enum.Material.Fabric }).Parent = root
-	part({ Name = "Scarecrow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 2.6, 2.6), CFrame = CFrame.new(scare + Vector3.new(0, 8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(200, 160, 80), Material = Enum.Material.Fabric }).Parent = root
-	part({ Name = "Scarecrow", Size = Vector3.new(2.2, 2.4, 1), CFrame = CFrame.new(scare + Vector3.new(0, 5.4, 0)), Color = Color3.fromRGB(70, 110, 170), Material = Enum.Material.Fabric }).Parent = root
+	-- 꾸미기 허수아비 모델로 (없으면 블록)
+	if not DecorModels.propAt(root, "scarecrow", CFrame.new(scare - Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, math.rad(-90), 0), 8, 6) then
+		part({ Name = "Scarecrow", Size = Vector3.new(0.5, 7, 0.5), CFrame = CFrame.new(scare + Vector3.new(0, 3.5, 0)), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
+		part({ Name = "Scarecrow", Size = Vector3.new(5, 0.4, 0.4), CFrame = CFrame.new(scare + Vector3.new(0, 5, 0)), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
+		part({ Name = "Scarecrow", Shape = Enum.PartType.Ball, Size = Vector3.new(1.6, 1.6, 1.6), CFrame = CFrame.new(scare + Vector3.new(0, 7.2, 0)), Color = COLORS.hay, Material = Enum.Material.Fabric }).Parent = root
+		part({ Name = "Scarecrow", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, 2.6, 2.6), CFrame = CFrame.new(scare + Vector3.new(0, 8, 0)) * CFrame.Angles(0, 0, math.rad(90)), Color = Color3.fromRGB(200, 160, 80), Material = Enum.Material.Fabric }).Parent = root
+		part({ Name = "Scarecrow", Size = Vector3.new(2.2, 2.4, 1), CFrame = CFrame.new(scare + Vector3.new(0, 5.4, 0)), Color = Color3.fromRGB(70, 110, 170), Material = Enum.Material.Fabric }).Parent = root
+	end
 	signPost(FIELD_CENTER + Vector3.new(w / 2 + 3, 0.5, d / 2 - 6), "밭 · 익은 채소를 밟아요|Field · step on ripe crops", 14, math.rad(90))
 	-- 수확한 채소 바구니 (3D 모델, ServerStorage.FarmModels.Basket)
 	local models = ServerStorage:FindFirstChild("FarmModels")
@@ -950,7 +954,9 @@ local function buildRanch()
 	-- 건초 더미·물통
 	for k = 1, 5 do
 		local spot = meadowSpot()
-		part({ Name = "Hay", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 3, 3), CFrame = CFrame.new(spot.X, 2, spot.Z) * CFrame.Angles(0, k, math.rad(90)), Color = COLORS.hay, Material = Enum.Material.Fabric }).Parent = root
+		if not DecorModels.propAt(root, "hay_bale", CFrame.new(spot.X, 0.5, spot.Z) * CFrame.Angles(0, k, 0), 2.8, 3.4) then
+			part({ Name = "Hay", Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 3, 3), CFrame = CFrame.new(spot.X, 2, spot.Z) * CFrame.Angles(0, k, math.rad(90)), Color = COLORS.hay, Material = Enum.Material.Fabric }).Parent = root
+		end
 	end
 
 	-- 우리 (울타리 3면 + 남쪽으로 열림) 와 빨간 헛간
@@ -969,6 +975,22 @@ local function buildRanch()
 			Color = COLORS.roof,
 			Material = Enum.Material.Slate,
 		}).Parent = root
+	end
+	-- 지붕 밑 양쪽 세모 벽 (없으면 옆에서 지붕 속이 비어 보인다)
+	local barnW = phi.X - plo.X + 4
+	for _, xs in { -1, 1 } do
+		for _, zs in { -1, 1 } do
+			local gable = Instance.new("WedgePart")
+			gable.Name = "BarnGable"
+			gable.Anchored = true
+			gable.Size = Vector3.new(0.6, 4.2, 6)
+			gable.CFrame = CFrame.new(barnX + xs * (barnW / 2 - 0.3), 14.5 + 2.1, barnZ + zs * 3) * CFrame.Angles(0, if zs > 0 then math.pi else 0, 0)
+			gable.Color = COLORS.barn
+			gable.Material = Enum.Material.WoodPlanks
+			gable.TopSurface = Enum.SurfaceType.Smooth
+			gable.BottomSurface = Enum.SurfaceType.Smooth
+			gable.Parent = root
+		end
 	end
 	part({ Name = "BarnDoor", Size = Vector3.new(8, 9, 0.4), CFrame = CFrame.new(barnX, 5, barnZ - 6.1), Color = Color3.fromRGB(240, 230, 210), Material = Enum.Material.WoodPlanks }).Parent = root
 	board(CFrame.new(barnX, 11.5, barnZ - 6.3), "우리 · 여기로 데려와요|Pen · bring animals here", 16)
@@ -1038,8 +1060,10 @@ local function buildRegion()
 			continue -- 헛간 자리
 		end
 		local h = layout:NextNumber(5, 8)
-		part({ Name = "Trunk", Size = Vector3.new(1.2, h, 1.2), CFrame = CFrame.new(x, h / 2 + 0.5, z), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
-		part({ Name = "Leaves", Shape = Enum.PartType.Ball, Size = Vector3.new(6, 6, 6), CFrame = CFrame.new(x, h + 2.5, z), Color = Color3.fromRGB(80, 150, 70), Material = Enum.Material.Grass }).Parent = root
+		if not DecorModels.propAt(root, "tree", CFrame.new(x, 0.5, z) * CFrame.Angles(0, layout:NextNumber(0, 6.28), 0), h + 4, 8) then
+			part({ Name = "Trunk", Size = Vector3.new(1.2, h, 1.2), CFrame = CFrame.new(x, h / 2 + 0.5, z), Color = COLORS.woodDark, Material = Enum.Material.Wood }).Parent = root
+			part({ Name = "Leaves", Shape = Enum.PartType.Ball, Size = Vector3.new(6, 6, 6), CFrame = CFrame.new(x, h + 2.5, z), Color = Color3.fromRGB(80, 150, 70), Material = Enum.Material.Grass }).Parent = root
+		end
 	end
 	signPost(Vector3.new(-1040, 0.5, -12), "시골 장터 · 밭과 목장|Countryside · field & ranch", 16, math.rad(90))
 

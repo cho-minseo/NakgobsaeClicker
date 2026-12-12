@@ -395,8 +395,10 @@ local function buildBuilding(plot: Plot, i: number, stage: number, animate: bool
 	local base = plot.origin * slotOffset(i)
 	local height = 6 + stage * 3
 	local custom = ServerStorage:FindFirstChild("BuildingModels")
-	-- 직접 만든 모양(BuildingArt)이 있으면 그걸, 없으면 스토어에서 가져온 모델을 쓴다
-	local template = BuildingArt.build(info.id) or (custom and custom:FindFirstChild(info.id))
+	-- 프랜차이즈는 코드로 만든 모양(BuildingArt)이 더 나아 그걸 쓴다.
+	-- 나머지는 ServerStorage.BuildingModels에 진짜 모델(스토어·AI)이 있으면 그걸, 없으면 BuildingArt를 쓴다.
+	local stored = custom and custom:FindFirstChild(info.id)
+	local template = if info.id == "franchise" then BuildingArt.build(info.id) or stored else stored or BuildingArt.build(info.id)
 	local main: BasePart
 	local modelScale = 1 -- 가져온 모델을 몇 배로 키웠는지 (알바생도 같은 비율로 키워 수레와 키를 맞춘다)
 

@@ -18,6 +18,7 @@ local Farm = require(script.Parent.Farm)
 local Decor = require(script.Parent.Decor)
 local Leaderboard = require(script.Parent.Leaderboard)
 local Missions = require(Shared.Missions)
+local Titles = require(Shared.Titles)
 local SeaData = require(Shared.SeaData)
 local Helpers = require(script.Parent.Helpers)
 local Gifts = require(script.Parent.Gifts)
@@ -68,6 +69,7 @@ type Session = {
 	goldenRemove: (() -> ())?, -- 지금 떠 있는 내 황금 낙곱새 (없으면 nil)
 	friendBoost: number, -- 친구 부스트 (0.2 = +20%)
 	doubleIncome: boolean, -- 낙곱새 2배 게임패스
+	ownedPasses: { [string]: boolean }, -- 가진 게임패스 이름 (칭호용)
 	helpedUntil: number, -- 이 시각(os.clock)까지 누가 내 냄비를 젓는 중 → 생산 +20%
 	helperName: string?, -- 지금 젓고 있는 사람 이름 (화면 표시용)
 	lastHumanHelp: number, -- 진짜 사람이 마지막으로 도와준 시각 (os.clock, 없으면 -무한)
@@ -82,6 +84,7 @@ type Session = {
 }
 
 local sessions: { [Player]: Session } = {}
+local grantRebirthSkip: (Player, Session) -> () -- 환생 건너뛰기 (아래 로벅스 상품 칸에서 채운다)
 -- 아래 "함께 장사하기"에서 채운다 (디버그 명령과 냄비 클릭이 먼저 이름을 알아야 해서 미리 선언)
 local helpedByHuman: (Player, Session, string) -> ()
 local receiveHeart: (Player, Session, string) -> ()
@@ -165,6 +168,10 @@ local function snapshot(session: Session)
 		plazaIn = if #Players:GetPlayers() >= 2 then (if plazaGoldenUp then 0 else plazaGoldenTimer) else nil,
 		perClick = Economy.perClick(p) * incomeMult(session) * clickFrenzy(session),
 		doubleIncome = session.doubleIncome,
+		ownedPasses = session.ownedPasses,
+		title = s.title or Titles.default,
+		clicks = s.clicks,
+		playTime = s.playTime,
 		buildings = s.buildings,
 		upgrades = s.upgrades,
 	}
@@ -187,6 +194,30 @@ local function sync(player: Player, session: Session)
 end
 
 -- 머리 위 "환생 N" 표 (한 번이라도 환생했을 때만)
+-- 머리 위 이름표: 위에 칭호, 아래에 환생 횟수 (환생 전이면 칭호만)
+local function pill(parent: Instance, name: string, order: number): TextLabel
+	local label = parent:FindFirstChild(name) :: TextLabel?
+	if label then
+		return label
+	end
+	local made = Instance.new("TextLabel")
+	made.Name = name
+	made.LayoutOrder = order
+	made.Size = UDim2.fromOffset(0, 26)
+	made.AutomaticSize = Enum.AutomaticSize.X
+	made.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
+	made.TextSize = 17
+	local round = Instance.new("UICorner")
+	round.CornerRadius = UDim.new(0, 13)
+	round.Parent = made
+	local pad = Instance.new("UIPadding")
+	pad.PaddingLeft = UDim.new(0, 10)
+	pad.PaddingRight = UDim.new(0, 10)
+	pad.Parent = made
+	made.Parent = parent
+	return made
+end
+
 local function updateRebirthTag(player: Player, rebirths: number)
 	local character = player.Character
 	local head = character and character:FindFirstChild("Head")
@@ -194,34 +225,34 @@ local function updateRebirthTag(player: Player, rebirths: number)
 		return
 	end
 	local tag = head:FindFirstChild("RebirthTag") :: BillboardGui?
-	if rebirths <= 0 then
-		if tag then
-			tag:Destroy()
-		end
-		return
-	end
 	if not tag then
 		local billboard = Instance.new("BillboardGui")
 		billboard.Name = "RebirthTag"
-		billboard.Size = UDim2.fromOffset(120, 30)
-		billboard.StudsOffset = Vector3.new(0, 2.6, 0)
+		billboard.Size = UDim2.fromOffset(240, 58)
+		billboard.StudsOffset = Vector3.new(0, 3.1, 0)
 		billboard.MaxDistance = 80
 		billboard.LightInfluence = 0
-		local label = Instance.new("TextLabel")
-		label.Name = "Label"
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundColor3 = Color3.fromRGB(226, 64, 42)
-		label.TextColor3 = Color3.fromRGB(253, 246, 232)
-		label.FontFace = Font.new("rbxasset://fonts/families/FredokaOne.json")
-		label.TextSize = 18
-		local round = Instance.new("UICorner")
-		round.CornerRadius = UDim.new(0, 15)
-		round.Parent = label
-		label.Parent = billboard
+		local list = Instance.new("UIListLayout")
+		list.FillDirection = Enum.FillDirection.Vertical
+		list.HorizontalAlignment = Enum.HorizontalAlignment.Center
+		list.VerticalAlignment = Enum.VerticalAlignment.Bottom
+		list.SortOrder = Enum.SortOrder.LayoutOrder
+		list.Padding = UDim.new(0, 4)
+		list.Parent = billboard
 		billboard.Parent = head
 		tag = billboard
 	end
-	local label = (tag :: BillboardGui):FindFirstChild("Label") :: TextLabel
+	local session = sessions[player]
+	local t = Titles.byId[session and session.state.title or Titles.default] or Titles.byId[Titles.default]
+	local titleLabel = pill(tag :: BillboardGui, "Title", 1)
+	titleLabel.BackgroundColor3 = t.color
+	titleLabel.TextColor3 = t.text or Color3.fromRGB(253, 246, 232)
+	titleLabel.Text = t.name
+	titleLabel:SetAttribute("TextEn", t.nameEn)
+	local label = pill(tag :: BillboardGui, "Label", 2)
+	label.Visible = rebirths > 0
+	label.BackgroundColor3 = Color3.fromRGB(226, 64, 42)
+	label.TextColor3 = Color3.fromRGB(253, 246, 232)
 	label:SetAttribute("TextEn", "Rebirth " .. rebirths)
 	label.Text = "환생 " .. rebirths
 end
@@ -377,10 +408,25 @@ end
 -- 게임 안에서 게임패스를 사면 바로 적용
 MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passId, purchased)
 	local session = sessions[player]
-	if purchased and session and passId == Passes.double.id and Passes.double.id ~= 0 then
+	if not purchased or not session or passId == 0 then
+		return
+	end
+	if passId == Passes.double.id then
 		session.doubleIncome = true
+		session.ownedPasses.double = true
 		sync(player, session)
 		Remotes.Announce:FireClient(player, "passBought", { pass = "double" })
+	end
+	-- 로벅스 칭호: 사면 바로 달아 준다
+	for _, t in Titles.list do
+		local pass = t.pass and (Passes :: any)[t.pass]
+		if pass and pass.id == passId and t.pass ~= "double" then
+			session.ownedPasses[t.pass :: string] = true
+			session.state.title = t.id
+			updateRebirthTag(player, session.state.rebirths)
+			sync(player, session)
+			Remotes.Announce:FireClient(player, "titleBought", { id = t.id })
+		end
 	end
 end)
 
@@ -541,6 +587,7 @@ local function onPlayerAdded(player: Player)
 		goldenRemove = nil,
 		friendBoost = 0,
 		doubleIncome = false,
+		ownedPasses = {},
 		helpedUntil = 0,
 		helperName = nil,
 		lastHumanHelp = -math.huge,
@@ -558,14 +605,19 @@ local function onPlayerAdded(player: Player)
 	-- 저장해 둔 음악 설정 (Music.client가 이 속성을 본다)
 	player:SetAttribute("MusicOff", state.musicOff == true)
 	-- 게임패스를 가졌는지 로블록스에 물어본다 (느려서 기다리지 않고 따로)
-	if Passes.double.id ~= 0 then
-		task.spawn(function()
-			local owns, result = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, Passes.double.id)
-			if owns and result and sessions[player] == session then
-				session.doubleIncome = true
-				sync(player, session)
-			end
-		end)
+	for name, pass in Passes :: any do
+		if pass.id ~= 0 and not pass.product then
+			task.spawn(function()
+				local owns, result = pcall(MarketplaceService.UserOwnsGamePassAsync, MarketplaceService, player.UserId, pass.id)
+				if owns and result and sessions[player] == session then
+					session.ownedPasses[name] = true
+					if name == "double" then
+						session.doubleIncome = true
+					end
+					sync(player, session)
+				end
+			end)
+		end
 	end
 	Economy.noteBest(state)
 	Plots.refresh(plot, state.buildings, false, state.bestStages)
@@ -626,12 +678,29 @@ local function onPlayerAdded(player: Player)
 				sync(player, session)
 			end
 		end)
+		-- player:SetAttribute("DebugRebirthSkip", true): 환생 건너뛰기를 산 것처럼 (로벅스 없이)
+		player:GetAttributeChangedSignal("DebugRebirthSkip"):Connect(function()
+			if player:GetAttribute("DebugRebirthSkip") then
+				player:SetAttribute("DebugRebirthSkip", nil)
+				grantRebirthSkip(player, session)
+			end
+		end)
+		-- player:SetAttribute("DebugPass", "titleGold"): 그 게임패스를 가진 것처럼 (칭호 시험)
+		player:GetAttributeChangedSignal("DebugPass"):Connect(function()
+			local name = player:GetAttribute("DebugPass")
+			if type(name) == "string" then
+				player:SetAttribute("DebugPass", nil)
+				session.ownedPasses[name] = true
+				sync(player, session)
+			end
+		end)
 		-- player:SetAttribute("DebugDouble", true/false): 낙곱새 2배 게임패스를 가진 것처럼
 		player:GetAttributeChangedSignal("DebugDouble"):Connect(function()
 			local on = player:GetAttribute("DebugDouble")
 			if on ~= nil then
 				player:SetAttribute("DebugDouble", nil)
 				session.doubleIncome = on == true
+				session.ownedPasses.double = if on == true then true else nil
 				sync(player, session)
 			end
 		end)
@@ -958,6 +1027,25 @@ Remotes.Setting.OnServerEvent:Connect(function(player, key, value)
 	end
 end)
 
+-- ---------------------------------------------------------------- 칭호
+local function titleProgress(state: Economy.State): Titles.Progress
+	return { clicks = state.clicks, totalBaked = state.totalBaked, rebirths = state.rebirths, found = state.found, hearts = state.hearts, decor = state.decor, playTime = state.playTime }
+end
+
+Remotes.Title.OnServerEvent:Connect(function(player, action, id)
+	local session = sessions[player]
+	if not session or action ~= "equip" or type(id) ~= "string" then
+		return
+	end
+	local t = Titles.byId[id]
+	if not t or not Titles.unlocked(t, titleProgress(session.state), session.ownedPasses) then
+		return
+	end
+	session.state.title = if id == Titles.default then nil else id
+	updateRebirthTag(player, session.state.rebirths)
+	sync(player, session)
+end)
+
 Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 	local session = sessions[player]
 	if not session or type(index) ~= "number" then
@@ -1026,6 +1114,52 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 	end
 	sync(player, session)
 end)
+
+-- ---------------------------------------------------------------- 환생 건너뛰기 (로벅스 개발자 상품)
+-- 낙곱새·건물·업그레이드는 그대로 두고 환생 횟수만 1 올린다 (수입 배수·환생 보상·환생 가구도 함께).
+-- 같은 구매를 두 번 주지 않도록 처리한 구매 번호를 세이브에 남기고, 저장에 성공해야 "줬다"고 답한다.
+function grantRebirthSkip(player: Player, session: Session)
+	local state = session.state
+	state.rebirths += 1
+	state.tutorialDone = true
+	recalc(session)
+	Plots.setRebirths(session.plot, state.rebirths)
+	updateRebirthTag(player, state.rebirths)
+	Remotes.Purchased:FireClient(player, "rebirthSkip", state.rebirths)
+	Remotes.Announce:FireAllClients("rebirth", { name = player.DisplayName, count = state.rebirths, self = player })
+	sync(player, session)
+end
+
+MarketplaceService.ProcessReceipt = function(info)
+	local product = Passes.rebirthSkip
+	if product.id == 0 or info.ProductId ~= product.id then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	local player = Players:GetPlayerByUserId(info.PlayerId)
+	local session = player and sessions[player]
+	if not player or not session or session.lost then
+		return Enum.ProductPurchaseDecision.NotProcessedYet -- 다음에 들어왔을 때 로블록스가 다시 묻는다
+	end
+	local state = session.state
+	local receipts = state.receipts or {}
+	state.receipts = receipts
+	if table.find(receipts, info.PurchaseId) then
+		return Enum.ProductPurchaseDecision.PurchaseGranted
+	end
+	grantRebirthSkip(player, session)
+	table.insert(receipts, info.PurchaseId)
+	while #receipts > 50 do
+		table.remove(receipts, 1)
+	end
+	if session.canSave then
+		if PlayerData.save(player, state) ~= "ok" then
+			return Enum.ProductPurchaseDecision.NotProcessedYet
+		end
+	elseif not RunService:IsStudio() then
+		return Enum.ProductPurchaseDecision.NotProcessedYet
+	end
+	return Enum.ProductPurchaseDecision.PurchaseGranted
+end
 
 -- ---------------------------------------------------------------- 가구 선물 시간
 -- 지금 열려 있으면 (true, 시작 시각), 아니면 (false, 다음 시작 시각). 서버 시계 기준이라 모두 같은 때 열린다.

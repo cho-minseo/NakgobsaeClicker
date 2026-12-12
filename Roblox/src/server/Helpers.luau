@@ -1,7 +1,7 @@
 --!strict
 -- 엄마·친구 도우미: 혼자 장사하는 사람의 냄비를 잠깐 저어 주러 오는 NPC.
 -- 모양은 ServerStorage에 HelperMom / HelperFriend 모델이 있으면 그것을 쓰고,
--- 없으면 로블록스 기본 캐릭터에 색만 입힌 임시 모습을 만든다. (언제 오는지·효과는 Main.server가 정한다)
+-- 없으면 기본 R15 관절에 머리 장식과 앞치마를 붙인다. (언제 오는지·효과는 Main.server가 정한다)
 local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
 
@@ -14,7 +14,95 @@ Helpers.kinds = table.freeze({
 	{ id = "friend", name = "친구", nameEn = "Friend", template = "HelperFriend", shirt = Color3.fromRGB(90, 150, 220), pants = Color3.fromRGB(50, 60, 90), skin = Color3.fromRGB(240, 200, 160) },
 } :: { Kind })
 
--- 임시 모습: 기본 R15 몸에 색만 (만들기 실패하면 nil)
+-- 기본 관절에 장식을 용접해 머리와 옷이 젓는 동작을 따라가게 한다.
+local function detail(anchor: BasePart, name: string, size: Vector3, offset: CFrame, color: Color3, rounded: boolean): Part
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = Enum.Material.SmoothPlastic
+	p.CFrame = anchor.CFrame * offset
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	if rounded then
+		local sphere = Instance.new("SpecialMesh")
+		sphere.MeshType = Enum.MeshType.Sphere
+		sphere.Parent = p
+	end
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = anchor
+	weld.Part1 = p
+	weld.Parent = p
+	p.Parent = anchor
+	return p
+end
+
+local function dress(model: Model, kind: Kind)
+	local mom = kind.id == "mom"
+	local cream = Color3.fromRGB(253, 246, 232)
+	local apron = if mom then Color3.fromRGB(172, 70, 56) else Color3.fromRGB(53, 111, 105)
+	local seam = if mom then Color3.fromRGB(223, 132, 98) else Color3.fromRGB(126, 180, 151)
+	local hair = if mom then Color3.fromRGB(67, 42, 32) else Color3.fromRGB(56, 43, 40)
+	-- 몸도 관절에 붙인다. 기본 몸체 메시가 아직 내려오지 않아도 같은 외형이 보인다.
+	local shoe = Color3.fromRGB(68, 51, 50)
+	for _, limb in model:GetChildren() do
+		if limb:IsA("BasePart") and limb.Name ~= "HumanoidRootPart" then
+			local name = limb.Name
+			local color = if name:find("Foot") then shoe
+				elseif name:find("Leg") or name == "LowerTorso" then kind.pants
+				elseif name:find("UpperArm") or name == "UpperTorso" then kind.shirt
+				else kind.skin
+			local factor = if name == "Head" then Vector3.new(0.98, 1, 0.97)
+				elseif name == "UpperTorso" or name == "LowerTorso" then Vector3.new(1.04, 1.1, 0.98)
+				else Vector3.new(1.04, 1.16, 1.04)
+			detail(limb, "HelperBody", limb.Size * factor, CFrame.identity, color, true)
+			limb.Transparency = 1
+			for _, child in limb:GetChildren() do
+				if child:IsA("Decal") then child.Transparency = 1 end
+			end
+		end
+	end
+	local head = model:FindFirstChild("Head")
+	if head and head:IsA("BasePart") then
+		local y = head.Size.Y / 2
+		local nose = head.Size.Z / 2
+		for _, side in { -1, 1 } do
+			detail(head, "Eye", Vector3.new(0.095, 0.14, 0.075),
+				CFrame.new(side * head.Size.X * 0.19, 0.035, -nose * 0.9), hair, true)
+			detail(head, "Cheek", Vector3.new(0.15, 0.081, 0.061),
+				CFrame.new(side * head.Size.X * 0.29, -0.11, -nose * 0.79), Color3.fromRGB(226, 132, 115), true)
+		end
+		detail(head, "Smile", Vector3.new(0.14, 0.06, 0.057), CFrame.new(0, -0.14, -nose * 0.93), hair, true)
+		detail(head, "HairCap", Vector3.new(head.Size.X * 1.11, 0.45, head.Size.Z * 1.08), CFrame.new(0, y - 0.13, 0.05), hair, true)
+		if mom then
+			detail(head, "HairBun", Vector3.new(0.65, 0.57, 0.64), CFrame.new(0.1, y - 0.03, head.Size.Z * 0.55), hair, true)
+			detail(head, "HairRibbon", Vector3.new(0.44, 0.17, 0.3), CFrame.new(0.1, y + 0.17, head.Size.Z * 0.43), seam, true)
+		else
+			detail(head, "Bandana", Vector3.new(head.Size.X * 1.15, 0.23, head.Size.Z * 1.15), CFrame.new(0, y - 0.14, 0.015), seam, true)
+			detail(head, "BandanaKnot", Vector3.new(0.3, 0.21, 0.27), CFrame.new(-0.54, y - 0.14, 0.29), seam, true)
+		end
+	end
+	local upper = model:FindFirstChild("UpperTorso")
+	if upper and upper:IsA("BasePart") then
+		local front = -upper.Size.Z / 2
+		for _, side in { -1, 1 } do
+			detail(upper, "ApronStrap", Vector3.new(0.13, upper.Size.Y * 0.72, 0.065),
+				CFrame.new(side * upper.Size.X * 0.23, upper.Size.Y * 0.12, front - 0.035) * CFrame.Angles(0, 0, side * 0.12), seam, false)
+		end
+		detail(upper, "ApronBib", Vector3.new(upper.Size.X * 0.68, upper.Size.Y * 0.59, 0.1), CFrame.new(0, -upper.Size.Y * 0.17, front - 0.066), apron, false)
+		detail(upper, "ApronBadge", Vector3.new(0.2, 0.2, 0.055), CFrame.new(0.19, -upper.Size.Y * 0.14, front - 0.13), cream, true)
+	end
+	local waist = model:FindFirstChild("LowerTorso")
+	if waist and waist:IsA("BasePart") then
+		local front = -waist.Size.Z / 2
+		detail(waist, "ApronSkirt", Vector3.new(waist.Size.X * 0.93, waist.Size.Y + 0.47, 0.11), CFrame.new(0, -0.26, front - 0.075), apron, false)
+		detail(waist, "ApronPocket", Vector3.new(0.58, 0.28, 0.06), CFrame.new(if mom then 0 else -0.21, -0.35, front - 0.154), seam, false)
+	end
+end
+
+-- 전용 템플릿이 없으면 기본 R15 관절에 직접 만든 외형을 붙인다.
 local function placeholder(kind: Kind): Model?
 	local desc = Instance.new("HumanoidDescription")
 	desc.HeadColor = kind.skin
@@ -25,9 +113,10 @@ local function placeholder(kind: Kind): Model?
 	desc.RightLegColor = kind.pants
 	local ok, model = pcall(Players.CreateHumanoidModelFromDescription, Players, desc, Enum.HumanoidRigType.R15)
 	if not ok or not model then
-		warn("[Helpers] 임시 도우미를 못 만들었어요: " .. tostring(model))
+		warn("[Helpers] 도우미 관절을 못 만들었어요: " .. tostring(model))
 		return nil
 	end
+	dress(model, kind)
 	return model
 end
 
@@ -82,19 +171,11 @@ local function ladle(model: Model)
 	if not hand then
 		return
 	end
-	local stick = Instance.new("Part")
-	stick.Name = "HelperLadle"
-	stick.Size = Vector3.new(0.25, 3.4, 0.25) -- 팔을 내린 자세에서 아래로 → 팔을 앞으로 들면 냄비 쪽으로
-	stick.Color = Color3.fromRGB(150, 100, 60)
-	stick.Material = Enum.Material.Wood
-	stick.CanCollide = false
-	stick.Massless = true
-	stick.CFrame = hand.CFrame * CFrame.new(0, -1.6, 0)
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = hand
-	weld.Part1 = stick
-	weld.Parent = stick
-	stick.Parent = model
+	local wood = Color3.fromRGB(150, 98, 58)
+	local stick = detail(hand, "HelperLadle", Vector3.new(0.24, 3.15, 0.24), CFrame.new(0, -1.43, 0), wood, true)
+	local rim = CFrame.new(0, -1.55, 0.06) * CFrame.Angles(math.rad(16), 0, 0)
+	local bowl = detail(stick, "LadleBowl", Vector3.new(0.81, 0.35, 0.74), rim, wood, true)
+	detail(bowl, "LadleInterior", Vector3.new(0.64, 0.085, 0.58), CFrame.new(0, 0.14, 0), Color3.fromRGB(108, 65, 39), true)
 end
 
 -- 부지의 평상 옆에 세우고 냄비를 젓게 한다. 돌려주는 함수를 부르면 사라진다.
@@ -124,6 +205,16 @@ function Helpers.spawn(kind: Kind, stand: Vector3, pot: Vector3, parent: Instanc
 		model.PrimaryPart = root
 	end
 	model:PivotTo(at)
+	-- 엉덩이 높이 값이 실제 몸과 다른 모델(AI로 만든 도우미 등)도 있어서, 발바닥을 재서 땅에 딱 붙인다
+	local lowest = math.huge
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d ~= root then
+			lowest = math.min(lowest, d.Position.Y - d.Size.Y / 2)
+		end
+	end
+	if lowest < math.huge then
+		model:PivotTo(model:GetPivot() + Vector3.new(0, stand.Y - lowest, 0))
+	end
 	ladle(model)
 	nameTag(model, kind)
 	model.Parent = parent

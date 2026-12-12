@@ -17,6 +17,8 @@ DecorModels.assetSources = {
 	jellyfish_lamp = "SeaModels/Jellyfish",
 }
 -- AI로 만든 가구 모델 (Studio ServerStorage.DecorModels 안에 아이템 id 이름으로 둔다)
+-- 꾸미기 아이템은 아니지만 다른 곳 장식에 쓰는 모델 (시골 장터 건초 더미)
+DecorModels.assetSources.hay_bale = "DecorModels/hay_bale"
 for _, id in { "bush", "rock", "flower_bed", "tree", "pond", "chair", "table", "parasol", "pyeongsang", "fence", "street_lamp", "cow_statue", "stone_wall", "path_tile", "fountain", "scarecrow" } do
 	DecorModels.assetSources[id] = "DecorModels/" .. id
 end
@@ -100,6 +102,30 @@ local function at(x: number, y: number, z: number): CFrame
 end
 
 local builders: { [string]: (Model) -> () } = {}
+
+-- 서버 전용: ServerStorage 모델을 ReplicatedStorage.DecorAssets에 아이템 id 이름으로 복사한다 (꾸미기 미리보기도 써야 해서).
+-- 광장 꾸미기가 부지보다 먼저 만들어지니, 무언가를 짓기 전에 한 번 부른다. 여러 번 불러도 괜찮다.
+function DecorModels.prepareAssets()
+	local ServerStorage = game:GetService("ServerStorage")
+	local assets = ReplicatedStorage:FindFirstChild("DecorAssets") or Instance.new("Folder")
+	assets.Name = "DecorAssets"
+	for id, path in DecorModels.assetSources do
+		local folderName, name = string.match(path, "^(.-)/(.+)$")
+		local folder = folderName and ServerStorage:FindFirstChild(folderName)
+		local source = folder and folder:FindFirstChild(name)
+		if source and not assets:FindFirstChild(id) then
+			local copy = source:Clone()
+			for _, d in copy:GetDescendants() do
+				if d:IsA("LuaSourceContainer") then
+					d:Destroy()
+				end
+			end
+			copy.Name = id
+			copy.Parent = assets
+		end
+	end
+	assets.Parent = ReplicatedStorage
+end
 
 -- 진짜 모델을 m 안에 넣는다. 높이 height(가로·세로는 maxW 안)로 맞추고, 바닥 가운데가 cf에 오게. 모델이 없으면 false.
 local function figure(m: Model, id: string, height: number, maxW: number, cf: CFrame, tint: Color3?): boolean
@@ -570,6 +596,20 @@ withAsset("fountain", function(m)
 	water.Parent = spout
 	return true
 end, builders.fountain)
+
+-- 서버 전용: 꾸미기 모델 하나만 세운다 (시골 장터 나무·바다 바위처럼 다른 곳 장식에 쓴다). 모델이 없으면 nil이라 부른 쪽이 블록으로 대신한다.
+-- cf: 바닥 가운데, height: 높이, maxW: 가로·세로 상한
+function DecorModels.propAt(parent: Instance, id: string, cf: CFrame, height: number, maxW: number): Model?
+	DecorModels.prepareAssets()
+	local m = Instance.new("Model")
+	m.Name = id
+	if not figure(m, id, height, maxW, cf) then
+		m:Destroy()
+		return nil
+	end
+	m.Parent = parent
+	return m
+end
 
 function DecorModels.build(id: string): Model?
 	local builder = builders[id]

@@ -15,6 +15,8 @@ export type State = {
 	found: { [string]: boolean }, -- 바다 도감: 한 번이라도 가져온 재료 id
 	speedLevel: number, -- 달리기 신발 단계 (0부터)
 	rebirths: number, -- 환생 횟수
+	title: string?, -- 머리 위에 단 칭호 id (없으면 기본)
+	receipts: { string }?, -- 처리한 로벅스 구매 번호 (최근 것만, 두 번 주지 않게)
 	runBaked: number, -- 마지막 환생 뒤로 번 낙곱새 (환생 조건)
 	decor: { { id: string, x: number, z: number, r: number } }, -- 내 부지 꾸미기 (환생해도 남는다)
 	missions: any?, -- 일일 미션 (Missions.State). 서버가 날짜를 보고 채운다.

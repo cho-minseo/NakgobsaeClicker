@@ -12,6 +12,7 @@ local ServerStorage = game:GetService("ServerStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local SeaData = require(Shared.SeaData)
+local DecorModels = require(Shared.DecorModels)
 local Remotes = require(Shared.Remotes)
 
 local Expedition = {}
@@ -87,6 +88,13 @@ local function part(props): Part
 	p.Material = Enum.Material.SmoothPlastic
 	for k, v in props do
 		(p :: any)[k] = v
+	end
+	-- 공(Ball)은 가장 짧은 변 크기의 구가 되어 버려서, 납작한 타원은 블록 + 구 모양 메시로 만든다
+	if p.Shape == Enum.PartType.Ball and (p.Size.X ~= p.Size.Y or p.Size.Y ~= p.Size.Z) then
+		p.Shape = Enum.PartType.Block
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere
+		mesh.Parent = p
 	end
 	return p
 end
@@ -888,6 +896,18 @@ local function buildSwim()
 		ramp.Color = Color3.fromRGB(196, 180, 140)
 		ramp.Material = Enum.Material.Sand
 		ramp.Parent = root
+		-- 물가 경계가 일자로 보이지 않게 모래 둔덕과 자갈을 흩뿌린다 (부딪히지 않게)
+		local shore = Random.new(math.floor(side.x))
+		local edgeX = if side.turn < 0 then SWIM_X0 else SWIM_X1 -- 물가 (물과 바닥이 만나는 줄)
+		for k = 1, 9 do
+			local z = -WIDTH / 2 + (k - 0.5) * WIDTH / 9 + shore:NextNumber(-2, 2)
+			local w = shore:NextNumber(5, 9)
+			part({ Name = "ShoreSand", Shape = Enum.PartType.Ball, Size = Vector3.new(w, 1.2, w * 0.8), CFrame = CFrame.new(edgeX + shore:NextNumber(-2.5, 2.5), 0.1, z), Color = Color3.fromRGB(206, 190, 150), Material = Enum.Material.Sand, CanCollide = false }).Parent = root
+			if shore:NextNumber() < 0.6 then
+				local r = shore:NextNumber(0.8, 1.8)
+				part({ Name = "ShorePebble", Shape = Enum.PartType.Ball, Size = Vector3.new(r * 1.3, r * 0.8, r), CFrame = CFrame.new(edgeX + shore:NextNumber(-3, 3), 0.3, z + shore:NextNumber(-2, 2)), Color = Color3.fromRGB(140, 132, 122), Material = Enum.Material.Rock, CanCollide = false }).Parent = root
+			end
+		end
 	end
 	-- 물길 위 아치 간판
 	for _, z in { -1, 1 } do
@@ -974,7 +994,10 @@ local function buildSea()
 			local px, pz = x0 + layout:NextNumber(6, ZONE_LENGTH - 6), layout:NextNumber(-WIDTH / 2 + 4, WIDTH / 2 - 4)
 			if layout:NextNumber() < 0.5 then
 				local size = layout:NextNumber(2, 5)
-				part({ Name = "Rock", Size = Vector3.new(size, size * 0.7, size), CFrame = CFrame.new(px, 0.5 + size * 0.3, pz) * CFrame.Angles(0, layout:NextNumber(0, 6.28), 0.2), Color = COLORS.rock, Material = Enum.Material.Rock }).Parent = root
+				local yaw = layout:NextNumber(0, 6.28)
+				if not DecorModels.propAt(root, "rock", CFrame.new(px, 0.5, pz) * CFrame.Angles(0, yaw, 0), size * 0.7, size * 1.2) then
+					part({ Name = "Rock", Size = Vector3.new(size, size * 0.7, size), CFrame = CFrame.new(px, 0.5 + size * 0.3, pz) * CFrame.Angles(0, yaw, 0.2), Color = COLORS.rock, Material = Enum.Material.Rock }).Parent = root
+				end
 			else
 				local at = CFrame.new(px, 0.5, pz) * CFrame.Angles(0, patch * 1.77, 0)
 				if z > 1 and patch % 2 == 0 then
@@ -1069,8 +1092,32 @@ local function buildSea()
 	-- 양옆 절벽과 끝 벽
 	buildSwim()
 	local total = HARBOR_LENGTH + ZONE_LENGTH * #SeaData.zones + SWIM_LENGTH
+	-- 절벽: 뒤에 이어진 벽(막아 주는 역할) + 앞에 높이·두께가 들쭉날쭉한 바위 덩어리를 겹쳐 놓아 통로처럼 반듯해 보이지 않게
+	local cliffColors = { Color3.fromRGB(120, 110, 100), Color3.fromRGB(106, 98, 90), Color3.fromRGB(134, 124, 110), Color3.fromRGB(96, 92, 88) }
+	local rocky = Random.new(20261212)
 	for _, side in { -1, 1 } do
-		part({ Name = "Cliff", Size = Vector3.new(total, 16, 4), CFrame = CFrame.new(SEA_X + total / 2, 7.5, side * (WIDTH / 2 + 2)), Color = Color3.fromRGB(120, 110, 100), Material = Enum.Material.Rock }).Parent = root
+		part({ Name = "Cliff", Size = Vector3.new(total, 14, 4), CFrame = CFrame.new(SEA_X + total / 2, 6.5, side * (WIDTH / 2 + 3)), Color = cliffColors[4], Material = Enum.Material.Rock }).Parent = root
+		local x = SEA_X
+		while x < SEA_X + total do
+			local len = rocky:NextNumber(8, 16)
+			local h = rocky:NextNumber(9, 21)
+			local depth = rocky:NextNumber(3, 5.5)
+			local inward = rocky:NextNumber(0, 1.4) -- 통로 쪽으로 조금씩 튀어나오게
+			local cx = math.min(x + len / 2, SEA_X + total - len / 2)
+			part({
+				Name = "CliffRock",
+				Size = Vector3.new(len + 2, h, depth),
+				CFrame = CFrame.new(cx, h / 2 - 0.5, side * (WIDTH / 2 + depth / 2 - inward)) * CFrame.Angles(rocky:NextNumber(-0.06, 0.06), rocky:NextNumber(-0.12, 0.12), rocky:NextNumber(-0.05, 0.05)),
+				Color = cliffColors[rocky:NextInteger(1, #cliffColors)],
+				Material = if rocky:NextNumber() < 0.5 then Enum.Material.Rock else Enum.Material.Slate,
+			}).Parent = root
+			-- 가끔 꼭대기에 둥근 바위
+			if rocky:NextNumber() < 0.35 then
+				local r = rocky:NextNumber(3, 6)
+				part({ Name = "CliffTop", Shape = Enum.PartType.Ball, Size = Vector3.new(r * 1.3, r, r), CFrame = CFrame.new(cx + rocky:NextNumber(-3, 3), h - 1, side * (WIDTH / 2 + depth / 2 + 0.5)), Color = cliffColors[rocky:NextInteger(1, #cliffColors)], Material = Enum.Material.Rock }).Parent = root
+			end
+			x += len
+		end
 	end
 	part({ Name = "EndWall", Size = Vector3.new(4, 16, WIDTH + 8), CFrame = CFrame.new(SEA_X + total + 2, 7.5, 0), Color = Color3.fromRGB(120, 110, 100), Material = Enum.Material.Rock }).Parent = root
 	part({ Name = "BackWall", Size = Vector3.new(4, 16, WIDTH + 8), CFrame = CFrame.new(SEA_X - 2, 7.5, 0), Color = Color3.fromRGB(120, 110, 100), Material = Enum.Material.Rock }).Parent = root

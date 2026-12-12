@@ -1755,7 +1755,7 @@ local rebirthButton = make("TextButton", { Name = "Button", Size = UDim2.fromSca
 
 local rebirthPanelHolder = make("Frame", {
 	Name = "RebirthPanel",
-	Size = UDim2.fromOffset(440, 320),
+	Size = UDim2.fromOffset(440, if Passes.rebirthSkip.id ~= 0 or RunService:IsStudio() then 384 else 320),
 	Position = UDim2.fromScale(0.5, 0.5),
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	BackgroundColor3 = C.shadow,
@@ -1795,6 +1795,21 @@ panelText({
 })
 local doRebirthHolder = make("Frame", { Name = "DoRebirth", Size = UDim2.new(1, 0, 0, 52), Position = UDim2.new(0, 0, 1, 0), AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = C.shadow, ZIndex = 21, Parent = rebirthPanel }, { corner(14) })
 local doRebirth = make("TextButton", { Name = "Face", Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.inkSoft, Text = "", AutoButtonColor = false, ZIndex = 22, Parent = doRebirthHolder }, { corner(14) })
+-- 환생 건너뛰기 (로벅스): 낙곱새·건물은 그대로, 환생 횟수만 +1. 상품 번호가 정해져야 보인다 (Studio에서는 늘 보임).
+local skipShown = Passes.rebirthSkip.id ~= 0 or RunService:IsStudio()
+local skipHolder = make("Frame", { Name = "SkipRebirth", Size = UDim2.new(1, 0, 0, 52), Position = UDim2.new(0, 0, 1, -62), AnchorPoint = Vector2.new(0, 1), BackgroundColor3 = Color3.fromRGB(150, 110, 20), Visible = skipShown, ZIndex = 21, Parent = rebirthPanel }, { corner(14) })
+local skipButton = make("TextButton", { Name = "Face", Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = Color3.fromRGB(244, 190, 60), FontFace = TITLE_FONT, TextSize = 19, TextColor3 = C.ink, RichText = true, Text = T("환생 건너뛰기 · ", "Skip to rebirth · ") .. Passes.rebirthSkip.price .. " R$", AutoButtonColor = true, ZIndex = 22, Parent = skipHolder }, { corner(14) })
+make("TextLabel", { Name = "Sub", BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 16), Position = UDim2.new(0, 0, 1, -18), FontFace = BODY_FONT, TextSize = 12, TextColor3 = C.ink, Text = T("낙곱새·건물은 그대로 · 환생만 +1", "Keep stew & buildings · +1 rebirth"), ZIndex = 23, Parent = skipButton })
+skipButton.TextYAlignment = Enum.TextYAlignment.Top
+make("UIPadding", { PaddingTop = UDim.new(0, 6), Parent = skipButton })
+skipButton.MouseButton1Click:Connect(function()
+	playSfx("tap", 0.05)
+	if Passes.rebirthSkip.id == 0 then
+		toast(T("상품 번호가 아직 없어요", "No product id yet"), T("Passes.luau의 rebirthSkip id를 채워 주세요", "Fill rebirthSkip id in Passes.luau"), false, 4)
+		return
+	end
+	MarketplaceService:PromptProductPurchase(player, Passes.rebirthSkip.id)
+end)
 
 local function rebirthReady(): boolean
 	return state ~= nil and (state.runBaked or 0) >= Economy.rebirthGoal(state.rebirths or 0)
@@ -1831,7 +1846,7 @@ end
 
 local function fitRebirthPanel()
 	local size = gui.AbsoluteSize
-	rebirthPanelScale.Scale = math.min(1, (size.X - 24) / 440, (size.Y - 24) / 320)
+	rebirthPanelScale.Scale = math.min(1, (size.X - 24) / 440, (size.Y - 24) / rebirthPanelHolder.Size.Y.Offset)
 end
 rebirthButton.MouseButton1Click:Connect(function()
 	rebirthPanelHolder.Visible = not rebirthPanelHolder.Visible
@@ -1860,9 +1875,13 @@ task.spawn(function()
 	end
 end)
 Remotes.Purchased.OnClientEvent:Connect(function(kind, count)
-	if kind == "rebirth" then
+	if kind == "rebirth" or kind == "rebirthSkip" then
 		rebirthPanelHolder.Visible = false
-		toast(T("환생 " .. tostring(count) .. "번째!", "Rebirth " .. tostring(count) .. "!"), T("이제 모든 수입 ×", "All income ×") .. Format.number(Economy.rebirthMultiplier(count), true), true, 5)
+		local sub = T("이제 모든 수입 ×", "All income ×") .. Format.number(Economy.rebirthMultiplier(count), true)
+		if kind == "rebirthSkip" then
+			sub ..= T(" · 낙곱새·건물은 그대로!", " · stew & buildings kept!")
+		end
+		toast(T("환생 " .. tostring(count) .. "번째!", "Rebirth " .. tostring(count) .. "!"), sub, true, 5)
 		playSfx("win")
 		bumpCounter(1.3)
 	end
@@ -1870,6 +1889,166 @@ end)
 Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 	if kind == "rebirth" and typeof(info) == "table" and info.self ~= player then
 		toast(T(tostring(info.name) .. " 님이 환생!", tostring(info.name) .. " reborn!"), T("환생 " .. tostring(info.count) .. "번째", "Rebirth " .. tostring(info.count)), false, 3)
+	end
+end)
+
+-- ---------- 칭호: 버튼을 누르면 칭호 창. 하나를 골라 달면 머리 위 이름표에 보인다.
+local Titles = require(Shared.Titles)
+local titleFace = card({ Name = "TitleToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -656, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+local titleHolder = titleFace.Parent :: Frame
+local titleButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("칭호", "Titles"), Parent = titleFace })
+
+local TITLE_W, TITLE_H = 460, 460
+local titlePanelHolder = make("Frame", { Name = "TitlePanel", Size = UDim2.fromOffset(TITLE_W, TITLE_H), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.shadow, Visible = false, ZIndex = 20, Parent = gui }, { corner(18) })
+local titlePanelScale = make("UIScale", { Parent = titlePanelHolder })
+local titlePanel = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), BackgroundColor3 = C.cream, ZIndex = 20, Parent = titlePanelHolder }, { corner(18) })
+make("UIPadding", { PaddingTop = UDim.new(0, 16), PaddingBottom = UDim.new(0, 16), PaddingLeft = UDim.new(0, 18), PaddingRight = UDim.new(0, 18), Parent = titlePanel })
+local titleHead = text({ Parent = titlePanel, Size = UDim2.new(1, -50, 0, 34), Font = TITLE_FONT, TextSize = 28, Text = T("칭호", "Titles") })
+titleHead.ZIndex = 21
+local titleCount = text({ Parent = titlePanel, Size = UDim2.new(1, -50, 0, 20), Position = UDim2.fromOffset(0, 36), TextSize = 14, Color = C.inkSoft, Text = "" })
+titleCount.ZIndex = 21
+local titleClose = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, 0, 0, -4), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.ink, Text = "X", ZIndex = 21, Parent = titlePanel }, { corner(12) })
+local titleList = make("ScrollingFrame", { Name = "List", Size = UDim2.new(1, 0, 1, -66), Position = UDim2.fromOffset(0, 66), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 6, ScrollBarImageColor3 = C.shadow, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 21, Parent = titlePanel })
+make("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder, Parent = titleList })
+make("UIPadding", { PaddingRight = UDim.new(0, 10), Parent = titleList })
+
+local function titleProgress(): Titles.Progress
+	local s = state or {}
+	return { clicks = s.clicks or 0, totalBaked = s.totalBaked or 0, rebirths = s.rebirths or 0, found = s.found or {}, hearts = s.hearts or 0, decor = s.decor or {}, playTime = s.playTime or 0 }
+end
+local function titleOwned(): { [string]: boolean }
+	return if state and state.ownedPasses then state.ownedPasses else {}
+end
+
+type TitleRow = { title: Titles.Title, pill: TextLabel, how: TextLabel, action: TextButton }
+local titleRows: { TitleRow } = {}
+for order, t in Titles.list do
+	if not Titles.visible(t) then
+		continue
+	end
+	local row = make("Frame", { Name = t.id, Size = UDim2.new(1, 0, 0, 56), BackgroundColor3 = C.creamDark, LayoutOrder = order, ZIndex = 22, Parent = titleList }, { corner(12) })
+	local pillLabel = make("TextLabel", { Name = "Pill", Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, Position = UDim2.fromOffset(10, 6), BackgroundColor3 = t.color, FontFace = TITLE_FONT, TextSize = 16, TextColor3 = t.text or C.cream, Text = T(t.name, t.nameEn), ZIndex = 23, Parent = row }, { corner(14), make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }) })
+	local how = text({ Parent = row, Size = UDim2.new(1, -130, 0, 16), Position = UDim2.fromOffset(12, 36), TextSize = 12, Color = C.inkSoft, Text = T(t.how, t.howEn) })
+	how.ZIndex = 23
+	local action = make("TextButton", { Name = "Action", Size = UDim2.fromOffset(100, 38), Position = UDim2.new(1, -8, 0.5, 0), AnchorPoint = Vector2.new(1, 0.5), BackgroundColor3 = C.cream, FontFace = TITLE_FONT, TextSize = 16, TextColor3 = C.ink, Text = "", AutoButtonColor = true, ZIndex = 23, Parent = row }, { corner(10) })
+	table.insert(titleRows, { title = t, pill = pillLabel, how = how, action = action })
+	action.MouseButton1Click:Connect(function()
+		playSfx("tap", 0.05)
+		local p, owned = titleProgress(), titleOwned()
+		if Titles.unlocked(t, p, owned) then
+			Remotes.Title:FireServer("equip", t.id)
+		elseif t.pass then
+			local pass = (Passes :: any)[t.pass]
+			if pass and pass.id ~= 0 then
+				MarketplaceService:PromptGamePassPurchase(player, pass.id)
+			end
+		end
+	end)
+end
+
+local function refreshTitles()
+	if not state then
+		return
+	end
+	local p, owned = titleProgress(), titleOwned()
+	local equipped = state.title or Titles.default
+	local have, total = 0, 0
+	for _, r in titleRows do
+		local t = r.title
+		local open = Titles.unlocked(t, p, owned)
+		total += 1
+		if open then
+			have += 1
+		end
+		r.pill.BackgroundTransparency = if open then 0 else 0.55
+		r.pill.TextTransparency = if open then 0 else 0.35
+		if equipped == t.id then
+			r.action.Text = T("다는 중", "Wearing")
+			r.action.BackgroundColor3 = C.ink
+			r.action.TextColor3 = C.cream
+		elseif open then
+			r.action.Text = T("달기", "Wear")
+			r.action.BackgroundColor3 = C.red
+			r.action.TextColor3 = C.cream
+		elseif t.pass and t.pass ~= "double" then
+			local pass = (Passes :: any)[t.pass]
+			r.action.Text = tostring(pass.price) .. " R$"
+			r.action.BackgroundColor3 = Color3.fromRGB(244, 190, 60)
+			r.action.TextColor3 = C.ink
+		elseif t.pass == "double" then
+			r.action.Text = T("게임패스", "Game pass")
+			r.action.BackgroundColor3 = C.cream
+			r.action.TextColor3 = C.inkSoft
+		else
+			r.action.Text = T("잠김", "Locked")
+			r.action.BackgroundColor3 = C.cream
+			r.action.TextColor3 = C.inkSoft
+		end
+	end
+	titleCount.Text = T("모은 칭호 ", "Collected ") .. have .. " / " .. total
+end
+
+-- 새로 열린 칭호 알림 (처음 받은 상태는 알리지 않는다)
+local knownTitles: { [string]: boolean }? = nil
+local function checkNewTitles()
+	if not state then
+		return
+	end
+	local p, owned = titleProgress(), titleOwned()
+	local now = {}
+	for _, t in Titles.list do
+		if Titles.visible(t) and Titles.unlocked(t, p, owned) then
+			now[t.id] = true
+		end
+	end
+	if knownTitles then
+		for id in now do
+			if not knownTitles[id] then
+				local t = Titles.byId[id]
+				toast(T("새 칭호: " .. t.name, "New title: " .. t.nameEn), T("칭호 창에서 달 수 있어요", "Wear it from Titles"), true, 5)
+				playSfx("win")
+			end
+		end
+	end
+	knownTitles = now
+end
+
+local function fitTitlePanel()
+	local size = gui.AbsoluteSize
+	titlePanelScale.Scale = math.min(1, (size.X - 24) / TITLE_W, (size.Y - 24) / TITLE_H)
+end
+titleButton.MouseButton1Click:Connect(function()
+	titlePanelHolder.Visible = not titlePanelHolder.Visible
+	if titlePanelHolder.Visible then
+		panelHolder.Visible = false
+		rebirthPanelHolder.Visible = false
+		fitTitlePanel()
+		refreshTitles()
+	end
+	playSfx("tap", 0.05)
+end)
+rebirthButton.MouseButton1Click:Connect(function()
+	titlePanelHolder.Visible = false -- 환생 창과 겹치지 않게
+end)
+titleClose.MouseButton1Click:Connect(function()
+	titlePanelHolder.Visible = false
+	playSfx("tap", 0.05)
+end)
+Remotes.State.OnClientEvent:Connect(function()
+	task.defer(function()
+		checkNewTitles()
+		if titlePanelHolder.Visible then
+			refreshTitles()
+		end
+	end)
+end)
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if kind == "titleBought" and typeof(info) == "table" then
+		local t = Titles.byId[info.id]
+		if t then
+			toast(T("칭호 " .. t.name .. "!", "Title " .. t.nameEn .. "!"), T("머리 위에 달았어요 · 고마워요!", "Now wearing it · thank you!"), true, 5)
+			playSfx("win")
+		end
 	end
 end)
 
@@ -1893,8 +2072,11 @@ player:GetAttributeChangedSignal("Decorating"):Connect(function()
 	elseif storeWasOpen and not compact then
 		setStoreOpen(true)
 	end
-	for _, holder in { toggleHolder, indexHolder, rebirthHolder, decorHolder } do
+	for _, holder in { toggleHolder, indexHolder, rebirthHolder, decorHolder, titleHolder } do
 		holder.Visible = not on
+	end
+	if on then
+		titlePanelHolder.Visible = false
 	end
 	passHolder.Visible = not on and Passes.double.id ~= 0
 end)
@@ -1907,8 +2089,12 @@ local function placeIndexButton()
 		scaleOf(passHolder).Scale = s
 		scaleOf(rebirthHolder).Scale = s
 		scaleOf(decorHolder).Scale = s
+		scaleOf(titleHolder).Scale = s
 		local passShown = Passes.double.id ~= 0
 		if compact then
+			-- 칭호는 도감 오른쪽 옆 (왼쪽 줄이 더 길어지지 않게)
+			titleHolder.AnchorPoint = Vector2.new(0, 0.5)
+			titleHolder.Position = UDim2.new(0, 10 + 128 * s, 0.42, 50 * s)
 			decorHolder.AnchorPoint = Vector2.new(0, 0.5)
 			decorHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 200 else 150) * s)
 			rebirthHolder.AnchorPoint = Vector2.new(0, 0.5)
@@ -1928,12 +2114,15 @@ local function placeIndexButton()
 			rebirthHolder.Position = UDim2.new(1, if passShown then -400 else -272, 1, -12)
 			decorHolder.AnchorPoint = Vector2.new(1, 1)
 			decorHolder.Position = UDim2.new(1, if passShown then -528 else -400, 1, -12)
+			titleHolder.AnchorPoint = Vector2.new(1, 1)
+			titleHolder.Position = UDim2.new(1, if passShown then -656 else -528, 1, -12)
 			carryBanner.Position = UDim2.new(0.5, 0, 1, -170)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 1)
 		end
 		scaleOf(carryBanner).Scale = uiScale
 		fitPanel()
 		fitRebirthPanel()
+		fitTitlePanel()
 	end)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeIndexButton)

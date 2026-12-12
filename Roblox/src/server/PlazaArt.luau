@@ -1,4 +1,4 @@
--- 광장 꾸미기. 모두가 처음 들어오는 가운데 광장을 동네 쉼터처럼 꾸민다 (전부 블록, 꾸미기 아이템 모양을 크게 써서).
+-- 광장 꾸미기. 모두가 처음 들어오는 가운데 광장을 동네 쉼터처럼 꾸민다 (꾸미기 아이템 모델을 크게 써서).
 --  · 광장과 부지 사이 회색 바닥을 잔디로 덮는다
 --  · 광장 테두리 돌과 안쪽 둥근 무늬
 --  · 길 입구마다 가로등 둘, 길과 문 사이 네 곳에 쉼터 (분수 · 당산나무와 평상 · 평상과 파라솔 · 꽃밭과 의자)
@@ -113,6 +113,7 @@ local function buildSignpost(parent: Instance)
 end
 
 function PlazaArt.build(parent: Instance)
+	DecorModels.prepareAssets()
 	local folder = Instance.new("Folder")
 	folder.Name = "PlazaArt"
 	folder.Parent = parent

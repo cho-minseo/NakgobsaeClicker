@@ -1,7 +1,6 @@
 -- 내 부지 꾸미기 (서버). 놓기·치우기를 검사하고, 부지에 아이템을 세운다.
 -- 꾸민 것은 환생해도 그대로 남는다 (state.decor는 환생 때 건드리지 않는다).
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local ServerStorage = game:GetService("ServerStorage")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
@@ -148,25 +147,7 @@ end
 -- deps = { sessionOf, sync, plotOf, sellBase, earn }
 function Decor.init(deps)
 	api = deps
-	-- 진짜 모델로 보여 줄 아이템: ServerStorage 모델을 아이템 id 이름으로 복사해 둔다 (꾸미기 미리보기도 써야 해서 ReplicatedStorage에)
-	local assets = ReplicatedStorage:FindFirstChild("DecorAssets") or Instance.new("Folder")
-	assets.Name = "DecorAssets"
-	for id, path in DecorModels.assetSources do
-		local folderName, name = string.match(path, "^(.-)/(.+)$")
-		local folder = folderName and ServerStorage:FindFirstChild(folderName)
-		local source = folder and folder:FindFirstChild(name)
-		if source and not assets:FindFirstChild(id) then
-			local copy = source:Clone()
-			for _, d in copy:GetDescendants() do
-				if d:IsA("LuaSourceContainer") then
-					d:Destroy()
-				end
-			end
-			copy.Name = id
-			copy.Parent = assets
-		end
-	end
-	assets.Parent = ReplicatedStorage
+	DecorModels.prepareAssets()
 	Remotes.Decor.OnServerEvent:Connect(function(player, action, a, b, c, d, e)
 		local session = api.sessionOf(player)
 		if not session then

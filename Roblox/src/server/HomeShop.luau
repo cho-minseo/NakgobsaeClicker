@@ -171,8 +171,19 @@ local function walls(folder: Model, bench: CFrame)
 	end
 	-- 뒷벽 선반과 그릇
 	part(folder, { Name = "Shelf", Size = Vector3.new(16, 0.4, 1.4), CFrame = bench * CFrame.new(0, 5.2, 7.7), Color = C.woodDark, Material = Enum.Material.Wood })
+	-- 그릇: 굽 + 몸통 + 짙은 속(오목해 보이게)을 두 개씩 포개 놓는다
+	local up = CFrame.Angles(0, 0, math.rad(90)) -- 원통을 세운다
 	for s = 1, 6 do
-		part(folder, { Name = "Bowl", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.9, 1.6, 1.6), CFrame = bench * CFrame.new(-6.25 + (s - 1) * 2.5, 5.85, 7.7) * CFrame.Angles(0, 0, math.rad(90)), Color = if s % 2 == 0 then C.cream else C.steel })
+		local color = if s % 2 == 0 then C.cream else C.steel
+		local inside = if s % 2 == 0 then Color3.fromRGB(214, 196, 168) else Color3.fromRGB(150, 156, 164)
+		local x = -6.25 + (s - 1) * 2.5
+		for k = 0, 1 do
+			local y = 5.4 + k * 0.42
+			part(folder, { Name = "BowlFoot", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.14, 0.9, 0.9), CFrame = bench * CFrame.new(x, y + 0.07, 7.7) * up, Color = color })
+			part(folder, { Name = "Bowl", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 1.6, 1.6), CFrame = bench * CFrame.new(x, y + 0.34, 7.7) * up, Color = color })
+			part(folder, { Name = "BowlRimTop", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.06, 1.72, 1.72), CFrame = bench * CFrame.new(x, y + 0.55, 7.7) * up, Color = color })
+		end
+		part(folder, { Name = "BowlInside", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.04, 1.36, 1.36), CFrame = bench * CFrame.new(x, 5.4 + 0.42 + 0.58, 7.7) * up, Color = inside })
 	end
 	-- 바닥 마루를 넓힌다
 	part(folder, { Name = "Deck", Size = Vector3.new(24, 0.6, 22), CFrame = bench * CFrame.new(0, -1.2, -1), Color = C.wood, Material = Enum.Material.WoodPlanks })

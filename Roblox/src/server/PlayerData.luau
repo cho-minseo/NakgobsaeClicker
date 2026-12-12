@@ -19,6 +19,7 @@ local SeaData = require(Shared.SeaData)
 local FarmData = require(Shared.FarmData)
 local DecorData = require(Shared.DecorData)
 local Missions = require(Shared.Missions)
+local Titles = require(Shared.Titles)
 
 local PlayerData = {}
 
@@ -97,6 +98,8 @@ local function serialize(state: Economy.State)
 		musicOff = if state.musicOff then true else nil,
 		tutorialDone = if state.tutorialDone then true else nil,
 		hearts = if state.hearts > 0 then state.hearts else nil,
+		title = state.title,
+		receipts = if state.receipts and #state.receipts > 0 then state.receipts else nil,
 		social = state.social,
 		decorBag = if next(state.decorBag) then state.decorBag else nil,
 		-- 바다 가방은 "id:구역" 글자로
@@ -191,6 +194,20 @@ local function deserialize(data): Economy.State
 		end
 	end
 	state.hearts = math.max(0, math.floor(tonumber(data.hearts) or 0))
+	-- 칭호: 모르는 id는 버린다 (열렸는지는 서버가 고를 때 다시 본다)
+	if type(data.title) == "string" and Titles.byId[data.title] then
+		state.title = data.title
+	end
+	-- 처리한 로벅스 구매 번호: 글자만, 최근 50개
+	if type(data.receipts) == "table" then
+		local list = {}
+		for _, id in data.receipts do
+			if type(id) == "string" and #list < 50 then
+				table.insert(list, id)
+			end
+		end
+		state.receipts = list
+	end
 	-- 가구 보관함: 모르는 가구는 버리고 개수는 0~999
 	if type(data.decorBag) == "table" then
 		for id, n in data.decorBag do

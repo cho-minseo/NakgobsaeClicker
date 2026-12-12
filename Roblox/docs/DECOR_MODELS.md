@@ -5,6 +5,7 @@
 - 서버가 시작할 때 `server/Decor.luau`가 ServerStorage 모델을 `ReplicatedStorage.DecorAssets`에 아이템 id 이름으로 복사한다.
 - 낙지·새우 동상, 해파리 등불, 등불, 깃발, 황금 낙곱새는 원래 있던 모델(SeaModels, RebirthModels)을 쓴다.
 - 나머지 16개는 Roblox AI(generate_mesh)로 만든 모델이다. Studio의 `ServerStorage.DecorModels` 폴더에 아이템 id 이름으로 둔다.
+- 광장 장식, 시골 장터 나무·허수아비·건초 더미, 바다 바위도 이 모델을 쓴다 (`DecorModels.propAt`).
 
 ## AI 모델 에셋 번호 (내 계정에 저장됨)
 
@@ -26,6 +27,7 @@
 | stone_wall 돌담 | 77449659510162 |
 | path_tile 돌길 | 115368687896673 |
 | scarecrow 허수아비 | 129666702556621 |
+| hay_bale 건초 더미 (시골 장터 장식) | 110382819300140 |
 
 ## ServerStorage.DecorModels가 없어졌을 때 되살리기
 
@@ -38,7 +40,7 @@ local ids = {
 	rock = 128000474602248, flower_bed = 98852832141005, pond = 95201020011799,
 	chair = 127008298547157, table = 71818288392369, street_lamp = 97864323683215,
 	scarecrow = 129666702556621, cow_statue = 88104032090055, stone_wall = 77449659510162,
-	path_tile = 115368687896673,
+	path_tile = 115368687896673, hay_bale = 110382819300140,
 }
 local folder = game.ServerStorage:FindFirstChild("DecorModels") or Instance.new("Folder")
 folder.Name = "DecorModels"
@@ -64,3 +66,19 @@ for id, assetId in ids do
 end
 print("DecorModels:", #folder:GetChildren())
 ```
+
+## 건물·도우미 AI 모델 (12/12)
+
+`Plots`는 `ServerStorage.BuildingModels.<건물 id>`가 있으면 그 모델을, 없으면 `BuildingArt`가 코드로 만든 모양을 쓴다.
+(프랜차이즈만 코드 모양이 더 나아 늘 `BuildingArt`를 쓴다.)
+`Helpers`는 `ServerStorage.HelperMom` / `HelperFriend`가 있으면 그 R15 모델을, 없으면 기본 몸에 앞치마를 입혀 쓴다.
+
+| 자리 | 어디에 | 만든 방법 |
+|---|---|---|
+| 새우 양식장 | `BuildingModels.shrimp_farm` | AI 메시, 에셋 116725591244666 |
+| 갯벌 체험장 | `BuildingModels.mudflat` | AI 메시 (두 번째 생성본) |
+| 엄마 도우미 | `ServerStorage.HelperMom` | AI 메시 → 자동 리깅(R15), 키 5 |
+| 친구 도우미 | `ServerStorage.HelperFriend` | AI 메시 → 자동 리깅(R15), 키 4.7 |
+
+- AI 모델은 앞이 -Z라서, 건물은 기준점을 바닥 가운데 + 180° 돌려 저장했다 (건물 앞 = 냄비 쪽 +Z).
+- 리깅한 도우미는 에셋 하나로 다시 불러올 수 없다. **Studio에서 저장·게시해야 남는다.** 없어져도 게임은 예전 모양으로 돌아갈 뿐 깨지지 않는다.
