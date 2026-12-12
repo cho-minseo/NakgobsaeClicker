@@ -2,7 +2,25 @@
 -- 꾸미기 아이템 겉모습. 전부 블록으로 만든다 (게임 전체가 블록 느낌).
 -- 서버는 진짜 아이템을, 클라이언트는 같은 함수로 반투명 미리보기를 만든다.
 -- 모델의 기준점(Pivot)은 차지한 칸의 가운데 바닥이고, 앞(-Z)이 광장 쪽이다.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
 local DecorModels = {}
+
+-- 진짜 모델로 보여 주는 아이템: ServerStorage의 이 모델을 서버가 ReplicatedStorage.DecorAssets에 아이템 id 이름으로 복사해 둔다.
+-- 복사본이 없으면(모델을 지웠거나 아직 안 왔으면) 아래 블록 모양 그대로.
+DecorModels.assetSources = {
+	golden_stew = "RebirthModels/GoldenStewStatue",
+	lantern = "RebirthModels/FestivalLantern",
+	banner = "RebirthModels/FestivalBanner",
+	octopus_statue = "SeaModels/Octopus",
+	shrimp_statue = "SeaModels/Shrimp",
+	jellyfish_lamp = "SeaModels/Jellyfish",
+	cow_statue = "FarmModels/Cow",
+}
+-- AI로 만든 가구 모델 (Studio ServerStorage.DecorModels 안에 아이템 id 이름으로 둔다)
+for _, id in { "bush", "rock", "flower_bed", "tree", "pond", "chair", "table", "parasol", "pyeongsang", "fence", "street_lamp", "fountain", "scarecrow" } do
+	DecorModels.assetSources[id] = "DecorModels/" .. id
+end
 
 local C = {
 	wood = Color3.fromRGB(150, 98, 58),
@@ -83,6 +101,61 @@ local function at(x: number, y: number, z: number): CFrame
 end
 
 local builders: { [string]: (Model) -> () } = {}
+
+-- 진짜 모델을 m 안에 넣는다. 높이 height(가로·세로는 maxW 안)로 맞추고, 바닥 가운데가 cf에 오게. 모델이 없으면 false.
+local function figure(m: Model, id: string, height: number, maxW: number, cf: CFrame, tint: Color3?): boolean
+	local folder = ReplicatedStorage:FindFirstChild("DecorAssets")
+	local template = folder and folder:FindFirstChild(id)
+	if not template then
+		return false
+	end
+	local fig: Model
+	if template:IsA("Model") then
+		fig = template:Clone()
+	else
+		fig = Instance.new("Model")
+		local part = template:Clone()
+		part.Parent = fig
+		if part:IsA("BasePart") then
+			fig.PrimaryPart = part
+		end
+	end
+	fig.Name = "Figure"
+	for _, d in fig:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+			d.CanTouch = false
+			if tint then
+				-- 그림(텍스처)을 빼고 한 색으로 칠한다 (황금 동상처럼 반짝이게)
+				d.Color = tint
+				d.Material = Enum.Material.SmoothPlastic
+				d.Reflectance = 0.05
+				if d:IsA("MeshPart") then
+					d.TextureID = ""
+				end
+			end
+		elseif tint and d:IsA("SurfaceAppearance") then
+			d:Destroy()
+		end
+	end
+	local _, size = fig:GetBoundingBox()
+	local s = math.min(height / math.max(size.Y, 0.01), maxW / math.max(size.X, size.Z, 0.01))
+	fig:ScaleTo(fig:GetScale() * s)
+	local box, size2 = fig:GetBoundingBox()
+	fig:PivotTo(cf * CFrame.new(0, size2.Y / 2, 0) * box:ToObjectSpace(fig:GetPivot()))
+	fig.Parent = m
+	return true
+end
+
+-- 진짜 모델이 있으면 그걸로, 없으면 블록 모양(fallback)으로
+local function withAsset(id: string, real: (Model) -> boolean, fallback: (Model) -> ())
+	builders[id] = function(m)
+		if not real(m) then
+			m:ClearAllChildren()
+			fallback(m)
+		end
+	end
+end
 
 -- ---------------------------------------------------------------- 자연
 builders.bush = function(m)
@@ -349,6 +422,150 @@ builders.scarecrow = function(m)
 		box(m, Vector3.new(0.5, 0.5, 0.5), at(x, 3.8, 0), Color3.fromRGB(220, 180, 70), { CanCollide = false })
 	end
 end
+
+-- ---------------------------------------------------------------- 진짜 모델로 바꾼 것 (위 블록 모양은 모델이 없을 때만)
+local function glow(parent: BasePart, color: Color3, range: number, sparkles: boolean)
+	light(parent, color, range)
+	if sparkles then
+		local sparkle = Instance.new("ParticleEmitter")
+		sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		sparkle.Color = ColorSequence.new(color)
+		sparkle.Size = NumberSequence.new(0.5)
+		sparkle.Lifetime = NumberRange.new(1, 1.6)
+		sparkle.Rate = 6
+		sparkle.Speed = NumberRange.new(1, 2)
+		sparkle.SpreadAngle = Vector2.new(70, 70)
+		sparkle.Parent = parent
+	end
+end
+
+-- 동상: 돌 받침대 위에 재료 모델 (전설이라 반짝이)
+-- yaw: 모델이 옆모습으로 만들어진 것(새우)은 돌려서 앞(-Z)에서 옆모습이 보이게
+local function statue(id: string, pedestalSize: number, height: number, yaw: number?)
+	local old = builders[id]
+	withAsset(id, function(m)
+		pedestal(m, pedestalSize)
+		if not figure(m, id, height, pedestalSize - 0.8, at(0, 1.4, 0) * CFrame.Angles(0, math.rad(yaw or 0), 0)) then
+			return false
+		end
+		local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 1.4 + height * 0.6, 0), C.gold, { Transparency = 1, CanCollide = false, CanQuery = false })
+		glow(anchor, Color3.fromRGB(255, 220, 140), 10, true)
+		return true
+	end, old)
+end
+statue("octopus_statue", 5, 3.6)
+statue("shrimp_statue", 5, 3.8, 90)
+statue("cow_statue", 5.6, 3.8)
+
+withAsset("golden_stew", function(m)
+	pedestal(m, 5.6, C.gold)
+	if not figure(m, "golden_stew", 5, 5, at(0, 1.4, 0), Color3.fromRGB(244, 168, 20)) then
+		return false
+	end
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 4, 0), C.gold, { Transparency = 1, CanCollide = false, CanQuery = false })
+	glow(anchor, C.gold, 14, true)
+	return true
+end, builders.golden_stew)
+
+-- 기둥에 매단 것 (등불·해파리 등불): 나무/쇠 기둥 + 위 팔 + 매달린 모델
+withAsset("lantern", function(m)
+	box(m, Vector3.new(0.3, 5, 0.3), at(0, 2.5, 0.6), C.woodDark)
+	box(m, Vector3.new(0.25, 0.25, 1.2), at(0, 4.9, 0.1), C.woodDark)
+	box(m, Vector3.new(0.06, 0.5, 0.06), at(0, 4.55, -0.35), C.ink, { CanCollide = false })
+	if not figure(m, "lantern", 1.9, 1.7, at(0, 2.4, -0.35)) then
+		return false
+	end
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 3.3, -0.35), C.red, { Transparency = 1, CanCollide = false, CanQuery = false })
+	glow(anchor, Color3.fromRGB(255, 120, 80), 12, false)
+	return true
+end, builders.lantern)
+
+withAsset("jellyfish_lamp", function(m)
+	box(m, Vector3.new(0.25, 5, 0.25), at(0, 2.5, 0.65), C.steel, { Material = Enum.Material.Metal })
+	box(m, Vector3.new(0.25, 0.25, 1.2), at(0, 4.9, 0.15), C.steel, { Material = Enum.Material.Metal })
+	if not figure(m, "jellyfish_lamp", 2.6, 1.9, at(0, 2.1, -0.3)) then
+		return false
+	end
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 3.4, -0.3), C.pink, { Transparency = 1, CanCollide = false, CanQuery = false })
+	glow(anchor, C.pink, 12, false)
+	return true
+end, builders.jellyfish_lamp)
+
+-- 깃발: 기둥 옆에 축제 깃발을 매단다 (광장 아치 깃발과 같은 모델)
+withAsset("banner", function(m)
+	box(m, Vector3.new(0.6, 0.3, 0.6), at(0.75, 0.15, 0), C.ink)
+	box(m, Vector3.new(0.22, 6.6, 0.22), at(0.75, 3.3, 0), C.woodDark)
+	ball(m, 0.4, at(0.75, 6.7, 0), C.gold)
+	return figure(m, "banner", 3.2, 1.6, at(-0.15, 4.3, 0))
+end, builders.banner)
+
+-- 모델 하나만 세우면 되는 것: { 높이 상한, 가로·세로 상한 }
+local SIMPLE = {
+	bush = { 3, 3.8 },
+	rock = { 2.2, 3.8 },
+	flower_bed = { 2.8, 3.8 },
+	tree = { 9, 5.8 },
+	pond = { 1.2, 5.8 },
+	table = { 3.2, 3.8 },
+	parasol = { 7, 3.8 },
+	fence = { 3, 3.9 },
+	scarecrow = { 6.5, 3.9 },
+}
+for id, fit in SIMPLE do
+	withAsset(id, function(m)
+		return figure(m, id, fit[1], fit[2], at(0, 0, 0))
+	end, builders[id])
+end
+
+-- 앉을 수 있는 것: 모델 위에 투명한 좌석
+local function invisibleSeat(m: Model, size: Vector3, cf: CFrame)
+	add(m, { Class = "Seat", Size = size, At = cf, Transparency = 1, Color = C.wood })
+end
+withAsset("chair", function(m)
+	if not figure(m, "chair", 3.2, 1.9, at(0, 0, 0)) then
+		return false
+	end
+	invisibleSeat(m, Vector3.new(1.6, 0.3, 1.6), at(0, 1.5, 0))
+	return true
+end, builders.chair)
+withAsset("pyeongsang", function(m)
+	if not figure(m, "pyeongsang", 2.4, 7.8, at(0, 0, 0)) then
+		return false
+	end
+	invisibleSeat(m, Vector3.new(7.2, 0.3, 5.2), at(0, 1.5, 0))
+	return true
+end, builders.pyeongsang)
+
+-- 가로등: 위에 불빛
+withAsset("street_lamp", function(m)
+	if not figure(m, "street_lamp", 6, 3.6, at(0, 0, 0)) then
+		return false
+	end
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 5.4, 0), C.lamp, { Transparency = 1, CanCollide = false, CanQuery = false })
+	glow(anchor, C.lamp, 16, false)
+	return true
+end, builders.street_lamp)
+
+-- 분수: 가운데에서 물이 솟는다
+withAsset("fountain", function(m)
+	if not figure(m, "fountain", 5, 7.8, at(0, 0, 0)) then
+		return false
+	end
+	local _, size = m:GetBoundingBox()
+	local spout = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, size.Y, 0), C.water, { Transparency = 1, CanCollide = false, CanQuery = false })
+	local water = Instance.new("ParticleEmitter")
+	water.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	water.Color = ColorSequence.new(Color3.fromRGB(170, 220, 255))
+	water.Size = NumberSequence.new(0.4)
+	water.Lifetime = NumberRange.new(0.8, 1.1)
+	water.Rate = 30
+	water.Speed = NumberRange.new(6, 8)
+	water.SpreadAngle = Vector2.new(18, 18)
+	water.Acceleration = Vector3.new(0, -20, 0)
+	water.EmissionDirection = Enum.NormalId.Top
+	water.Parent = spout
+	return true
+end, builders.fountain)
 
 function DecorModels.build(id: string): Model?
 	local builder = builders[id]
