@@ -79,7 +79,7 @@ local function place(player: Player, session, id: any, x: any, z: any, r: any, f
 		if (state.decorBag[id] or 0) <= 0 then
 			return
 		end
-	elseif not DecorData.unlocked(it, state.rebirths, state.found) or state.cookies < it.cost then
+	elseif not DecorData.unlocked(it, state.rebirths, state.found, session.ownedPasses) or state.cookies < it.cost then
 		return
 	end
 	local entry = { id = id, x = x, z = z, r = r }

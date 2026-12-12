@@ -244,9 +244,16 @@ local function updateRebirthTag(player: Player, rebirths: number)
 	end
 	local session = sessions[player]
 	local t = Titles.byId[session and session.state.title or Titles.default] or Titles.byId[Titles.default]
+	-- 칭호는 동그라미 없이 글씨만: 칭호 색 글씨 + 짙은 테두리 (어느 배경에서도 읽히게)
 	local titleLabel = pill(tag :: BillboardGui, "Title", 1)
-	titleLabel.BackgroundColor3 = t.color
-	titleLabel.TextColor3 = t.text or Color3.fromRGB(253, 246, 232)
+	titleLabel.BackgroundTransparency = 1
+	titleLabel.TextSize = 22
+	-- 칭호 색을 조금 밝혀 짙은 테두리 위에서 또렷하게 (갈색·보라 같은 어두운 칭호도 읽히게)
+	titleLabel.TextColor3 = t.color:Lerp(Color3.new(1, 1, 1), 0.3)
+	local stroke = titleLabel:FindFirstChildOfClass("UIStroke") or Instance.new("UIStroke")
+	stroke.Color = Color3.fromRGB(40, 24, 16)
+	stroke.Thickness = 2.5
+	stroke.Parent = titleLabel
 	titleLabel.Text = t.name
 	titleLabel:SetAttribute("TextEn", t.nameEn)
 	local label = pill(tag :: BillboardGui, "Label", 2)
@@ -416,6 +423,14 @@ MarketplaceService.PromptGamePassPurchaseFinished:Connect(function(player, passI
 		session.ownedPasses.double = true
 		sync(player, session)
 		Remotes.Announce:FireClient(player, "passBought", { pass = "double" })
+	end
+	-- 가구 꾸러미: 사면 그 스타일 가구를 바로 놓을 수 있다
+	for name, pass in Passes :: any do
+		if typeof(pass) == "table" and pass.id == passId and string.sub(name, -3) == "Set" then
+			session.ownedPasses[name] = true
+			sync(player, session)
+			Remotes.Announce:FireClient(player, "bundleBought", { pass = name })
+		end
 	end
 	-- 로벅스 칭호: 사면 바로 달아 준다
 	for _, t in Titles.list do

@@ -19,7 +19,7 @@ DecorModels.assetSources = {
 -- AI로 만든 가구 모델 (Studio ServerStorage.DecorModels 안에 아이템 id 이름으로 둔다)
 -- 꾸미기 아이템은 아니지만 다른 곳 장식에 쓰는 모델 (시골 장터 건초 더미)
 DecorModels.assetSources.hay_bale = "DecorModels/hay_bale"
-for _, id in { "bush", "rock", "flower_bed", "tree", "pond", "chair", "table", "parasol", "pyeongsang", "fence", "street_lamp", "cow_statue", "stone_wall", "path_tile", "fountain", "scarecrow" } do
+for _, id in { "bush", "rock", "flower_bed", "tree", "pond", "chair", "table", "parasol", "pyeongsang", "fence", "street_lamp", "cow_statue", "stone_wall", "path_tile", "fountain", "scarecrow", "hanok_wall", "jangdokdae", "seokdeung", "cheongsa_lantern", "hanok_gate", "jeongja" } do
 	DecorModels.assetSources[id] = "DecorModels/" .. id
 end
 
@@ -527,6 +527,51 @@ withAsset("banner", function(m)
 	return figure(m, "banner", 3.2, 1.6, at(-0.15, 4.3, 0))
 end, builders.banner)
 
+-- ---------------------------------------------------------------- 한옥 꾸러미 (모델이 없을 때 블록 모양)
+local tile = Color3.fromRGB(70, 74, 82)
+local plaster = Color3.fromRGB(238, 232, 218)
+builders.hanok_wall = function(m)
+	box(m, Vector3.new(3.9, 1.6, 0.8), at(0, 0.8, 0), C.stone, { Material = Enum.Material.Cobblestone })
+	box(m, Vector3.new(3.9, 0.7, 0.7), at(0, 1.95, 0), plaster, { Material = Enum.Material.Plaster })
+	box(m, Vector3.new(4.2, 0.3, 1.4), at(0, 2.45, 0), tile, { Material = Enum.Material.Slate })
+end
+builders.jangdokdae = function(m)
+	box(m, Vector3.new(3.8, 0.5, 3.8), at(0, 0.25, 0), C.stone, { Material = Enum.Material.Cobblestone })
+	for _, j in { { -0.9, -0.9, 1.5 }, { 0.9, -0.9, 1.2 }, { -0.9, 0.9, 1.2 }, { 0.9, 0.9, 1.0 } } do
+		ball(m, j[3], at(j[1], 0.5 + j[3] * 0.45, j[2]), Color3.fromRGB(92, 52, 30))
+	end
+end
+builders.seokdeung = function(m)
+	box(m, Vector3.new(1.2, 0.3, 1.2), at(0, 0.15, 0), C.stoneDark)
+	box(m, Vector3.new(0.5, 1.4, 0.5), at(0, 1, 0), C.stone)
+	box(m, Vector3.new(1, 0.8, 1), at(0, 2.1, 0), C.stone)
+	box(m, Vector3.new(1.4, 0.3, 1.4), at(0, 2.65, 0), C.stoneDark)
+	box(m, Vector3.new(0.6, 0.5, 0.6), at(0, 2.1, 0), C.lamp, { Material = Enum.Material.Neon })
+end
+builders.cheongsa_lantern = function(m)
+	box(m, Vector3.new(0.25, 5, 0.25), at(-0.5, 2.5, 0), C.woodDark)
+	box(m, Vector3.new(1.2, 0.2, 0.2), at(0, 4.9, 0), C.woodDark)
+	box(m, Vector3.new(0.8, 0.6, 0.8), at(0.4, 4.2, 0), Color3.fromRGB(40, 70, 160))
+	box(m, Vector3.new(0.8, 0.6, 0.8), at(0.4, 3.6, 0), Color3.fromRGB(200, 40, 50))
+end
+builders.hanok_gate = function(m)
+	for _, x in { -2.5, 2.5 } do
+		box(m, Vector3.new(0.5, 4.6, 0.5), at(x, 2.3, 0), C.woodDark)
+	end
+	box(m, Vector3.new(4.5, 3.8, 0.25), at(0, 1.9, 0), C.wood, { Material = Enum.Material.Wood })
+	box(m, Vector3.new(6.2, 0.4, 1.8), at(0, 4.9, 0), tile, { Material = Enum.Material.Slate })
+end
+builders.jeongja = function(m)
+	box(m, Vector3.new(7.6, 0.8, 7.6), at(0, 0.4, 0), C.wood, { Material = Enum.Material.WoodPlanks })
+	for _, x in { -3.4, 3.4 } do
+		for _, z in { -3.4, 3.4 } do
+			box(m, Vector3.new(0.5, 4.6, 0.5), at(x, 3.1, z), C.woodDark)
+		end
+	end
+	box(m, Vector3.new(8.6, 0.5, 8.6), at(0, 5.6, 0), tile, { Material = Enum.Material.Slate })
+	box(m, Vector3.new(5, 0.8, 5), at(0, 6.2, 0), tile, { Material = Enum.Material.Slate })
+end
+
 -- 모델 하나만 세우면 되는 것: { 높이 상한, 가로·세로 상한 }
 local SIMPLE = {
 	bush = { 3, 3.8 },
@@ -540,6 +585,11 @@ local SIMPLE = {
 	stone_wall = { 1.8, 3.9 },
 	path_tile = { 0.4, 3.9 },
 	scarecrow = { 6.5, 3.9 },
+	hanok_wall = { 2.8, 3.9 },
+	jangdokdae = { 2.6, 3.8 },
+	seokdeung = { 3.2, 1.9 },
+	hanok_gate = { 5.5, 5.9 },
+	jeongja = { 8, 7.8 },
 }
 for id, fit in SIMPLE do
 	withAsset(id, function(m)
@@ -575,6 +625,20 @@ withAsset("street_lamp", function(m)
 	glow(anchor, C.lamp, 16, false)
 	return true
 end, builders.street_lamp)
+
+-- 청사초롱: AI 모델은 초롱만 있어서, 나무 기둥과 팔은 블록으로 세우고 팔 끝에 초롱을 매단다
+withAsset("cheongsa_lantern", function(m)
+	if not figure(m, "cheongsa_lantern", 2.2, 1.3, at(0.25, 3.05, 0)) then
+		return false
+	end
+	box(m, Vector3.new(0.3, 5.5, 0.3), at(-0.7, 2.75, 0), C.woodDark, { Material = Enum.Material.Wood })
+	box(m, Vector3.new(1.4, 0.22, 0.22), at(-0.1, 5.35, 0), C.woodDark, { Material = Enum.Material.Wood })
+	box(m, Vector3.new(0.06, 0.2, 0.06), at(0.25, 5.2, 0), C.ink)
+	box(m, Vector3.new(0.8, 0.2, 0.8), at(-0.7, 0.1, 0), C.stoneDark)
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0.25, 4, 0), C.lamp, { Transparency = 1, CanCollide = false, CanQuery = false })
+	glow(anchor, Color3.fromRGB(255, 200, 150), 12, false)
+	return true
+end, builders.cheongsa_lantern)
 
 -- 분수: 가운데에서 물이 솟는다
 withAsset("fountain", function(m)

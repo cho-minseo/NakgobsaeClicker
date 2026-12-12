@@ -12,6 +12,8 @@ local DecorData = require(Shared.DecorData)
 local DecorModels = require(Shared.DecorModels)
 local Format = require(Shared.Format)
 local Remotes = require(Shared.Remotes)
+local Passes = require(Shared.Passes)
+local MarketplaceService = game:GetService("MarketplaceService")
 
 local player = Players.LocalPlayer
 local T = Format.t
@@ -118,17 +120,27 @@ local bar = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), Backgr
 make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = bar })
 
 -- 위 줄: 분류 탭 (왼쪽) · 도구 (오른쪽)
-local tabsRow = make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(0.55, 0, 0, 32), Parent = bar })
+local tabsRow = make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(0.6, 0, 0, 32), Parent = bar })
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabsRow })
 local tabButtons: { [string]: TextButton } = {}
+-- 꾸러미 탭(로벅스)은 게임패스 번호가 정해져야 보인다 (Studio에서는 늘 보임)
+local function bundleShown(passName: string?): boolean
+	if not passName then
+		return true
+	end
+	local pass = (Passes :: any)[passName]
+	return pass ~= nil and (pass.id ~= 0 or RunService:IsStudio())
+end
 for k, cat in DecorData.categories do
-	tabButtons[cat.id] = button({ Name = "Tab_" .. cat.id, Size = UDim2.fromOffset(80, 32), Text = T(cat.name, cat.nameEn), TextSize = 14, LayoutOrder = k, Parent = tabsRow })
+	if bundleShown((cat :: any).pass) then
+		tabButtons[cat.id] = button({ Name = "Tab_" .. cat.id, Size = UDim2.fromOffset(68, 32), Text = T(cat.name, cat.nameEn), TextSize = 13, LayoutOrder = k, Parent = tabsRow })
+	end
 end
 -- 보관함: 가구 선물로 받은 가구 (공짜로 놓거나 낙곱새로 판다)
 local BAG = "bag"
-tabButtons[BAG] = button({ Name = "Tab_bag", Size = UDim2.fromOffset(80, 32), Text = T("보관함", "Storage"), TextSize = 14, LayoutOrder = #DecorData.categories + 1, Parent = tabsRow })
+tabButtons[BAG] = button({ Name = "Tab_bag", Size = UDim2.fromOffset(68, 32), Text = T("보관함", "Storage"), TextSize = 13, LayoutOrder = #DecorData.categories + 1, Parent = tabsRow })
 
-local toolsRow = make("Frame", { Name = "Tools", BackgroundTransparency = 1, Size = UDim2.new(0.45, 0, 0, 32), Position = UDim2.fromScale(1, 0), AnchorPoint = Vector2.new(1, 0), Parent = bar })
+local toolsRow = make("Frame", { Name = "Tools", BackgroundTransparency = 1, Size = UDim2.new(0.4, 0, 0, 32), Position = UDim2.fromScale(1, 0), AnchorPoint = Vector2.new(1, 0), Parent = bar })
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = toolsRow })
 local placeButton = button({ Name = "Place", Size = UDim2.fromOffset(78, 32), Text = T("놓기", "Place"), LayoutOrder = 1, Parent = toolsRow })
 placeButton.Visible = touchMode
@@ -193,7 +205,7 @@ local function unlockedOf(it: DecorData.Item): (boolean, string)
 	if not state then
 		return false, ""
 	end
-	local ok, ko, en = DecorData.unlocked(it, state.rebirths or 0, state.found or {})
+	local ok, ko, en = DecorData.unlocked(it, state.rebirths or 0, state.found or {}, state.ownedPasses)
 	return ok, T(ko, en)
 end
 
@@ -220,9 +232,17 @@ local function refreshCards()
 		end
 		local unlocked, need = unlockedOf(it)
 		c.button.BackgroundColor3 = if unlocked then C.cream else C.creamDark
-		if not unlocked then
+		local passName = it.unlock and it.unlock.pass
+		if not unlocked and passName then
+			-- 꾸러미 가구: 눌러서 꾸러미를 산다
+			c.price.Text = T("꾸러미 ", "Bundle ") .. tostring(((Passes :: any)[passName] or { price = 0 }).price) .. " R$"
+			c.price.TextColor3 = Color3.fromRGB(196, 120, 0)
+		elseif not unlocked then
 			c.price.Text = need
 			c.price.TextColor3 = C.inkSoft
+		elseif it.cost == 0 then
+			c.price.Text = T("꾸러미 · 공짜로 놓기", "Bundle · free")
+			c.price.TextColor3 = C.red
 		else
 			c.price.Text = Format.number(it.cost) .. " " .. T("낙곱새", "stew")
 			-- 살 수 있을 때만 고추장 빨강
@@ -441,6 +461,25 @@ end
 local function chooseItem(id: string)
 	local it = DecorData.byId[id]
 	local fromBag = category == BAG
+	if it and not fromBag and not unlockedOf(it) and it.unlock and it.unlock.pass then
+		-- 아직 안 산 꾸러미 가구: 꾸러미(게임패스) 사기
+		local pass = (Passes :: any)[it.unlock.pass]
+		if pass and pass.id ~= 0 then
+			MarketplaceService:PromptGamePassPurchase(player, pass.id)
+		else
+			soldSerial += 1
+			local serial = soldSerial
+			soldText = T("꾸러미 게임패스 번호가 아직 없어요 (Passes.luau)", "Bundle pass id not set yet (Passes.luau)")
+			refreshCards()
+			task.delay(3, function()
+				if soldSerial == serial then
+					soldText = nil
+					refreshCards()
+				end
+			end)
+		end
+		return
+	end
 	if not it or (if fromBag then bagCount(id) <= 0 else not unlockedOf(it)) then
 		return
 	end

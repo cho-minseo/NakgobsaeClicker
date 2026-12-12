@@ -1745,6 +1745,9 @@ Remotes.Announce.OnClientEvent:Connect(function(kind)
 		toast(T("낙곱새 2배!", "Double stew!"), T("이제 모든 수입이 2배예요 · 고마워요!", "All income is doubled · thank you!"), true, 5)
 		playSfx("win")
 		bumpCounter(1.25)
+	elseif kind == "bundleBought" then
+		toast(T("한옥 꾸러미!", "Hanok bundle!"), T("꾸미기 → 한옥 탭에서 공짜로 놓아요 · 고마워요!", "Place them free from Decorate → Hanok · thank you!"), true, 5)
+		playSfx("win")
 	end
 end)
 

@@ -7,7 +7,7 @@ local Shared = script.Parent
 local SeaData = require(Shared.SeaData)
 local FarmData = require(Shared.FarmData)
 
-export type Unlock = { rebirths: number?, sea: boolean?, farm: boolean? }
+export type Unlock = { rebirths: number?, sea: boolean?, farm: boolean?, pass: string? }
 export type Item = {
 	id: string,
 	name: string,
@@ -33,6 +33,7 @@ DecorData.categories = {
 	{ id = "shop", name = "가게", nameEn = "Shop" },
 	{ id = "fence", name = "울타리·길", nameEn = "Fences" },
 	{ id = "special", name = "특별", nameEn = "Special" },
+	{ id = "hanok", name = "한옥", nameEn = "Hanok", pass = "hanokSet" },
 }
 
 local function item(id: string, name: string, nameEn: string, category: string, cost: number, w: number, d: number, unlock: Unlock?): Item
@@ -66,6 +67,13 @@ DecorData.items = {
 	item("golden_stew", "황금 낙곱새", "Golden Stew", "special", 100000, 3, 3, { rebirths = 5 }),
 	item("jellyfish_lamp", "해파리 등불", "Jellyfish Lamp", "special", 5000, 1, 1, { sea = true }),
 	item("scarecrow", "허수아비", "Scarecrow", "special", 5000, 2, 1, { farm = true }),
+	-- 한옥 꾸러미 (로벅스 게임패스): 사면 낙곱새 없이 놓는다. 선물 상자에서는 나오지 않는다.
+	item("hanok_wall", "기와 담장", "Tiled Wall", "hanok", 0, 2, 1, { pass = "hanokSet" }),
+	item("jangdokdae", "장독대", "Crock Terrace", "hanok", 0, 2, 2, { pass = "hanokSet" }),
+	item("seokdeung", "석등", "Stone Lantern", "hanok", 0, 1, 1, { pass = "hanokSet" }),
+	item("cheongsa_lantern", "청사초롱", "Silk Lantern", "hanok", 0, 1, 1, { pass = "hanokSet" }),
+	item("hanok_gate", "한옥 대문", "Hanok Gate", "hanok", 0, 3, 1, { pass = "hanokSet" }),
+	item("jeongja", "정자", "Pavilion", "hanok", 0, 4, 4, { pass = "hanokSet" }),
 } :: { Item }
 
 DecorData.byId = {} :: { [string]: Item }
@@ -107,7 +115,7 @@ function DecorData.roll(): Item
 	end
 	local pool = {}
 	for _, it in DecorData.items do
-		if DecorData.rarityOf(it) == tier then
+		if DecorData.rarityOf(it) == tier and not (it.unlock and it.unlock.pass) then
 			table.insert(pool, it)
 		end
 	end
@@ -137,10 +145,14 @@ local function farmComplete(found: { [string]: boolean }): boolean
 end
 
 -- 풀렸는지. 안 풀렸으면 (false, 조건 글).
-function DecorData.unlocked(it: Item, rebirths: number, found: { [string]: boolean }): (boolean, string, string)
+-- passes: 가진 게임패스 이름들 (꾸러미 가구)
+function DecorData.unlocked(it: Item, rebirths: number, found: { [string]: boolean }, passes: { [string]: boolean }?): (boolean, string, string)
 	local u = it.unlock
 	if not u then
 		return true, "", ""
+	end
+	if u.pass and not (passes and passes[u.pass]) then
+		return false, "꾸러미", "Bundle"
 	end
 	if u.rebirths and rebirths < u.rebirths then
 		return false, "환생 " .. u.rebirths .. "번", "Rebirth " .. u.rebirths
