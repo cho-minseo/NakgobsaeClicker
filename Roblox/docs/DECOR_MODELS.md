@@ -3,9 +3,8 @@
 가구는 `shared/DecorModels.luau`가 만든다. 진짜 모델이 있으면 그걸 쓰고, 없으면 예전 블록 모양으로 보인다.
 
 - 서버가 시작할 때 `server/Decor.luau`가 ServerStorage 모델을 `ReplicatedStorage.DecorAssets`에 아이템 id 이름으로 복사한다.
-- 낙지·새우·소 동상, 해파리 등불, 등불, 깃발, 황금 낙곱새는 원래 있던 모델(SeaModels, FarmModels, RebirthModels)을 쓴다.
-- 나머지 13개는 Roblox AI(generate_mesh)로 만든 모델이다. Studio의 `ServerStorage.DecorModels` 폴더에 아이템 id 이름으로 둔다.
-- 돌길·돌담은 AI 결과가 별로여서 블록 모양 그대로 둔다.
+- 낙지·새우 동상, 해파리 등불, 등불, 깃발, 황금 낙곱새는 원래 있던 모델(SeaModels, RebirthModels)을 쓴다.
+- 나머지 16개는 Roblox AI(generate_mesh)로 만든 모델이다. Studio의 `ServerStorage.DecorModels` 폴더에 아이템 id 이름으로 둔다.
 
 ## AI 모델 에셋 번호 (내 계정에 저장됨)
 
@@ -22,7 +21,10 @@
 | pond 연못 | 95201020011799 |
 | chair 의자 | 127008298547157 |
 | table 테이블 | 71818288392369 |
-| street_lamp 가로등 | 106944399027689 |
+| street_lamp 가로등 | 97864323683215 |
+| cow_statue 소 동상 | 88104032090055 |
+| stone_wall 돌담 | 77449659510162 |
+| path_tile 돌길 | 115368687896673 |
 | scarecrow 허수아비 | 129666702556621 |
 
 ## ServerStorage.DecorModels가 없어졌을 때 되살리기
@@ -34,8 +36,9 @@ local ids = {
 	tree = 112031240897862, parasol = 139542866410345, pyeongsang = 127152957343225,
 	fence = 72358630282257, bush = 127339528771676, fountain = 83322196437259,
 	rock = 128000474602248, flower_bed = 98852832141005, pond = 95201020011799,
-	chair = 127008298547157, table = 71818288392369, street_lamp = 106944399027689,
-	scarecrow = 129666702556621,
+	chair = 127008298547157, table = 71818288392369, street_lamp = 97864323683215,
+	scarecrow = 129666702556621, cow_statue = 88104032090055, stone_wall = 77449659510162,
+	path_tile = 115368687896673,
 }
 local folder = game.ServerStorage:FindFirstChild("DecorModels") or Instance.new("Folder")
 folder.Name = "DecorModels"

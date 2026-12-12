@@ -15,10 +15,9 @@ DecorModels.assetSources = {
 	octopus_statue = "SeaModels/Octopus",
 	shrimp_statue = "SeaModels/Shrimp",
 	jellyfish_lamp = "SeaModels/Jellyfish",
-	cow_statue = "FarmModels/Cow",
 }
 -- AI로 만든 가구 모델 (Studio ServerStorage.DecorModels 안에 아이템 id 이름으로 둔다)
-for _, id in { "bush", "rock", "flower_bed", "tree", "pond", "chair", "table", "parasol", "pyeongsang", "fence", "street_lamp", "fountain", "scarecrow" } do
+for _, id in { "bush", "rock", "flower_bed", "tree", "pond", "chair", "table", "parasol", "pyeongsang", "fence", "street_lamp", "cow_statue", "stone_wall", "path_tile", "fountain", "scarecrow" } do
 	DecorModels.assetSources[id] = "DecorModels/" .. id
 end
 
@@ -481,12 +480,15 @@ withAsset("lantern", function(m)
 end, builders.lantern)
 
 withAsset("jellyfish_lamp", function(m)
-	box(m, Vector3.new(0.25, 5, 0.25), at(0, 2.5, 0.65), C.steel, { Material = Enum.Material.Metal })
-	box(m, Vector3.new(0.25, 0.25, 1.2), at(0, 4.9, 0.15), C.steel, { Material = Enum.Material.Metal })
-	if not figure(m, "jellyfish_lamp", 2.6, 1.9, at(0, 2.1, -0.3)) then
+	-- 기둥은 옆에 두고 팔 끝에 해파리를 매단다 (뒤에 두면 해파리 사이로 비쳐 보인다)
+	box(m, Vector3.new(0.5, 0.25, 0.5), at(0.75, 0.12, 0), C.ink, { Material = Enum.Material.Metal })
+	box(m, Vector3.new(0.22, 5.4, 0.22), at(0.75, 2.7, 0), C.ink, { Material = Enum.Material.Metal })
+	box(m, Vector3.new(1.0, 0.22, 0.22), at(0.3, 5.3, 0), C.ink, { Material = Enum.Material.Metal })
+	box(m, Vector3.new(0.05, 0.7, 0.05), at(-0.1, 4.9, 0), C.ink, { CanCollide = false })
+	if not figure(m, "jellyfish_lamp", 2.4, 1.5, at(-0.1, 2.65, 0)) then
 		return false
 	end
-	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 3.4, -0.3), C.pink, { Transparency = 1, CanCollide = false, CanQuery = false })
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(-0.1, 3.6, 0), C.pink, { Transparency = 1, CanCollide = false, CanQuery = false })
 	glow(anchor, C.pink, 12, false)
 	return true
 end, builders.jellyfish_lamp)
@@ -509,6 +511,8 @@ local SIMPLE = {
 	table = { 3.2, 3.8 },
 	parasol = { 7, 3.8 },
 	fence = { 3, 3.9 },
+	stone_wall = { 1.8, 3.9 },
+	path_tile = { 0.4, 3.9 },
 	scarecrow = { 6.5, 3.9 },
 }
 for id, fit in SIMPLE do
@@ -538,10 +542,10 @@ end, builders.pyeongsang)
 
 -- 가로등: 위에 불빛
 withAsset("street_lamp", function(m)
-	if not figure(m, "street_lamp", 6, 3.6, at(0, 0, 0)) then
+	if not figure(m, "street_lamp", 7, 1.9, at(0, 0, 0)) then
 		return false
 	end
-	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 5.4, 0), C.lamp, { Transparency = 1, CanCollide = false, CanQuery = false })
+	local anchor = box(m, Vector3.new(0.2, 0.2, 0.2), at(0, 6.2, 0), C.lamp, { Transparency = 1, CanCollide = false, CanQuery = false })
 	glow(anchor, C.lamp, 16, false)
 	return true
 end, builders.street_lamp)
