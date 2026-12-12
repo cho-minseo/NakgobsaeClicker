@@ -98,6 +98,7 @@ local function serialize(state: Economy.State)
 		tutorialDone = if state.tutorialDone then true else nil,
 		hearts = if state.hearts > 0 then state.hearts else nil,
 		social = state.social,
+		decorBag = if next(state.decorBag) then state.decorBag else nil,
 		-- 바다 가방은 "id:구역" 글자로
 		bag = (function()
 			local list = {}
@@ -190,6 +191,15 @@ local function deserialize(data): Economy.State
 		end
 	end
 	state.hearts = math.max(0, math.floor(tonumber(data.hearts) or 0))
+	-- 가구 보관함: 모르는 가구는 버리고 개수는 0~999
+	if type(data.decorBag) == "table" then
+		for id, n in data.decorBag do
+			local count = math.clamp(math.floor(tonumber(n) or 0), 0, DecorData.BagMaxEach)
+			if type(id) == "string" and DecorData.byId[id] and count > 0 then
+				state.decorBag[id] = count
+			end
+		end
+	end
 	-- 오늘 도와준 부지·하트 남긴 부지 (UserId 숫자 목록). 모양이 이상하면 버린다.
 	local social = data.social
 	if type(social) == "table" and type(social.day) == "number" then

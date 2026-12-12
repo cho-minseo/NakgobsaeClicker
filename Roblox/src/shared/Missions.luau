@@ -53,9 +53,9 @@ local GROUPS: { { string } } = {
 Missions.EACH_SECONDS = 600 -- 하나 끝내면 초당 생산 × 이만큼
 Missions.ALL_SECONDS = 1800 -- 셋 다 끝내면 더
 -- 셋 다 끝내면 REFILL_SECONDS 뒤 새 세트가 나온다. 두 번째 세트부터는 상이 작다.
-Missions.REFILL_SECONDS = 1800
-Missions.EACH_SECONDS_AGAIN = 180
-Missions.ALL_SECONDS_AGAIN = 600
+Missions.REFILL_SECONDS = 900
+Missions.EACH_SECONDS_AGAIN = 90 -- 15분마다 나오니 30분일 때의 절반 (1시간 총량은 같다)
+Missions.ALL_SECONDS_AGAIN = 300
 Missions.EACH_MIN = 1000 -- 막 시작한 사람도 받을 만큼은 준다
 Missions.ALL_MIN = 5000
 
@@ -104,7 +104,7 @@ end
 function Missions.reward(cps: number, mult: number, all: boolean, round: number?): number
 	local again = (round or 1) > 1
 	local seconds = if all then (if again then Missions.ALL_SECONDS_AGAIN else Missions.ALL_SECONDS) else (if again then Missions.EACH_SECONDS_AGAIN else Missions.EACH_SECONDS)
-	local floor = (if all then Missions.ALL_MIN else Missions.EACH_MIN) * (if again then 0.3 else 1)
+	local floor = (if all then Missions.ALL_MIN else Missions.EACH_MIN) * (if again then 0.15 else 1)
 	return math.floor(math.max(cps * seconds, floor) * mult)
 end
 

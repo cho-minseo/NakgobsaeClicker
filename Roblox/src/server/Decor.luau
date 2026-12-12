@@ -63,7 +63,8 @@ function Decor.clear(plot)
 	folderOf(plot):ClearAllChildren()
 end
 
-local function place(player: Player, session, id: any, x: any, z: any, r: any)
+-- fromBag: 보관함(가구 선물)에서 꺼내 놓기. 값을 안 내고, 환생·도감 조건도 보지 않는다 (선물로 이미 받았으니까).
+local function place(player: Player, session, id: any, x: any, z: any, r: any, fromBag: any)
 	if typeof(id) ~= "string" or typeof(x) ~= "number" or typeof(z) ~= "number" or typeof(r) ~= "number" then
 		return
 	end
@@ -73,17 +74,27 @@ local function place(player: Player, session, id: any, x: any, z: any, r: any)
 	if not it or not plot or #state.decor >= DecorData.MaxItems then
 		return
 	end
-	if not DecorData.unlocked(it, state.rebirths, state.found) or state.cookies < it.cost then
+	local bag = fromBag == true
+	if bag then
+		if (state.decorBag[id] or 0) <= 0 then
+			return
+		end
+	elseif not DecorData.unlocked(it, state.rebirths, state.found) or state.cookies < it.cost then
 		return
 	end
 	local entry = { id = id, x = x, z = z, r = r }
 	if not DecorData.canPlace(state.decor, entry) then
 		return
 	end
-	state.cookies -= it.cost
+	if bag then
+		local left = state.decorBag[id] - 1
+		state.decorBag[id] = if left > 0 then left else nil
+	else
+		state.cookies -= it.cost
+	end
 	table.insert(state.decor, entry)
 	spawnModel(plot, entry, true)
-	Remotes.Purchased:FireClient(player, "decor", id)
+	Remotes.Purchased:FireClient(player, "decor", id, bag)
 	api.sync(player, session)
 end
 
@@ -114,16 +125,37 @@ local function remove(player: Player, session, key: any)
 	end
 end
 
--- deps = { sessionOf, sync, plotOf }
+-- 보관함의 가구를 count개 판다 (count가 "all"이면 그 가구 전부)
+local function sell(player: Player, session, id: any, count: any)
+	if typeof(id) ~= "string" then
+		return
+	end
+	local it = DecorData.byId[id]
+	local state = session.state
+	local have = state.decorBag[id] or 0
+	if not it or have <= 0 then
+		return
+	end
+	local n = if count == "all" then have elseif typeof(count) == "number" and count == count then math.clamp(math.floor(count), 1, have) else 1
+	local amount = DecorData.sellValue(it, api.sellBase(player)) * n
+	state.decorBag[id] = if have - n > 0 then have - n else nil
+	api.earn(session, amount)
+	Remotes.Purchased:FireClient(player, "decorSold", amount)
+	api.sync(player, session)
+end
+
+-- deps = { sessionOf, sync, plotOf, sellBase, earn }
 function Decor.init(deps)
 	api = deps
-	Remotes.Decor.OnServerEvent:Connect(function(player, action, a, b, c, d)
+	Remotes.Decor.OnServerEvent:Connect(function(player, action, a, b, c, d, e)
 		local session = api.sessionOf(player)
 		if not session then
 			return
 		end
 		if action == "place" then
-			place(player, session, a, b, c, d)
+			place(player, session, a, b, c, d, e)
+		elseif action == "sell" then
+			sell(player, session, a, b)
 		elseif action == "remove" then
 			remove(player, session, a)
 		end

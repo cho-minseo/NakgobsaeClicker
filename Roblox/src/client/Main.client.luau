@@ -10,6 +10,7 @@ local GameData = require(Shared.GameData)
 local Economy = require(Shared.Economy)
 local Format = require(Shared.Format)
 local Remotes = require(Shared.Remotes)
+local DecorData = require(Shared.DecorData)
 
 local player = Players.LocalPlayer
 local T = Format.t
@@ -169,6 +170,22 @@ local treasureChip = make("TextLabel", {
 	Parent = gui,
 }, { corner(16), make("UIStroke", { Color = Color3.fromRGB(255, 90, 120), Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
 
+-- 가구 선물 시간 칩: 다음 선물 시간까지 남은 시간, 열려 있으면 끝날 때까지 (서버가 ReplicatedStorage 속성으로 알려 준다)
+local giftChip = make("TextLabel", {
+	Name = "GiftChip",
+	Size = UDim2.fromOffset(340, 32),
+	Position = UDim2.new(0, 14, 1, -232),
+	AnchorPoint = Vector2.new(0, 1),
+	BackgroundColor3 = C.cream,
+	FontFace = BODY_FONT,
+	TextSize = 16,
+	TextColor3 = C.ink,
+	RichText = true,
+	Text = "",
+	Visible = false,
+	Parent = gui,
+}, { corner(16), make("UIStroke", { Name = "Edge", Color = C.red, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }) })
+
 local function clock(seconds: number): string
 	local s = math.max(0, math.ceil(seconds))
 	return string.format("%d:%02d", s // 60, s % 60)
@@ -239,7 +256,7 @@ local function applyLayout()
 		nowCompact = false
 	end
 	uiScale = if not nowCompact then 1 elseif size.Y < 420 then 0.62 else 0.72
-	for _, inst in { counterHolder, timerChip, frenzyChip, treasureChip } do
+	for _, inst in { counterHolder, timerChip, frenzyChip, treasureChip, giftChip } do
 		scaleOf(inst).Scale = uiScale
 	end
 	-- 상점과 상점 버튼은 손가락으로 누르고 글을 읽어야 해서 덜 줄인다
@@ -257,7 +274,9 @@ local function applyLayout()
 		frenzyChip.Position = UDim2.new(0.5, 0, 0, y + 32 * s + 4)
 		treasureChip.AnchorPoint = Vector2.new(0.5, 0)
 		treasureChip.Position = UDim2.new(0.5, 0, 0, y + 2 * (32 * s + 4))
-		toastTop = y + 3 * (32 * s + 4) + 4
+		giftChip.AnchorPoint = Vector2.new(0.5, 0)
+		giftChip.Position = UDim2.new(0.5, 0, 0, y + 3 * (32 * s + 4))
+		toastTop = y + 4 * (32 * s + 4) + 4
 		toggleHolder.AnchorPoint = Vector2.new(0, 0.5)
 		toggleHolder.Position = UDim2.new(0, 10, 0.42, 0)
 		storeHolder.AnchorPoint = Vector2.new(1, 0)
@@ -272,6 +291,8 @@ local function applyLayout()
 		frenzyChip.Position = UDim2.new(0, 14, 1, -152)
 		treasureChip.AnchorPoint = Vector2.new(0, 1)
 		treasureChip.Position = UDim2.new(0, 14, 1, -192)
+		giftChip.AnchorPoint = Vector2.new(0, 1)
+		giftChip.Position = UDim2.new(0, 14, 1, -232)
 		toastTop = 16
 		toggleHolder.AnchorPoint = Vector2.new(1, 1)
 		toggleHolder.Position = UDim2.new(1, -14, 1, -12)
@@ -541,6 +562,24 @@ RunService.RenderStepped:Connect(function(dt)
 		table.insert(parts, T("광장 ", "Plaza ") .. GOLD .. (if plazaIn <= 0 then T("지금!", "now!") else clock(plazaIn)) .. "</font>")
 	end
 	timerChip.Visible = #parts > 0
+	-- 가구 선물 시간 (휴대폰은 화면이 좁아서 열리기 1분 전부터만)
+	local serverNow = workspace:GetServerTimeNow()
+	local giftEnds = ReplicatedStorage:GetAttribute("GiftEndsAt")
+	local giftNext = ReplicatedStorage:GetAttribute("GiftNextAt")
+	if typeof(giftEnds) == "number" then
+		giftChip.Visible = true
+		giftChip.BackgroundColor3 = C.red
+		giftChip.TextColor3 = C.cream
+		giftChip.Text = T("가구 선물 시간! ", "Gift time! ") .. clock(giftEnds - serverNow) .. T(" · 상자를 눌러요", " · tap the boxes")
+	elseif typeof(giftNext) == "number" then
+		local left = giftNext - serverNow
+		giftChip.Visible = not compact or left <= 60
+		giftChip.BackgroundColor3 = C.cream
+		giftChip.TextColor3 = C.ink
+		giftChip.Text = T("가구 선물까지 ", "Furniture gifts in ") .. '<font color="#E2402A">' .. clock(left) .. "</font>"
+	else
+		giftChip.Visible = false
+	end
 	timerChip.Text = table.concat(parts, "   ·   ")
 	frenzyLeft = math.max(0, frenzyLeft - dt)
 	frenzyChip.Visible = frenzyLeft > 0
@@ -2200,8 +2239,14 @@ local function layoutMissions()
 		else
 			scaleOf(missionHolder).Scale = 1
 			missionHolder.AnchorPoint = Vector2.new(0, 1)
-			-- 낙곱새 카드 · 황금 타이머 · (대박 장사 · 보물 띠) 위로
-			local top = if treasureChip.Visible then -232 elseif frenzyChip.Visible then -192 else -152
+			-- 낙곱새 카드 · 황금 타이머 위로, 보이는 띠(대박 장사 · 보물 · 가구 선물)만 빈칸 없이 쌓고 그 위에 미션
+			local top = -152
+			for _, chip in { frenzyChip, treasureChip, giftChip } do
+				if chip.Visible then
+					chip.Position = UDim2.new(0, 14, 1, top)
+					top -= 40
+				end
+			end
 			missionHolder.Position = UDim2.new(0, 14, 1, top)
 			local height = if missionFolded then 42 else 40 + 3 * ROW_H + 10 + 5
 			missionHolder.Size = UDim2.fromOffset(MISSION_W, height)
@@ -2259,7 +2304,7 @@ missionClose.MouseButton1Click:Connect(function()
 	layoutMissions()
 end)
 
-for _, signal in { gui:GetPropertyChangedSignal("AbsoluteSize"), player:GetAttributeChangedSignal("DebugLayout"), player:GetAttributeChangedSignal("Decorating"), frenzyChip:GetPropertyChangedSignal("Visible"), treasureChip:GetPropertyChangedSignal("Visible") } do
+for _, signal in { gui:GetPropertyChangedSignal("AbsoluteSize"), player:GetAttributeChangedSignal("DebugLayout"), player:GetAttributeChangedSignal("Decorating"), frenzyChip:GetPropertyChangedSignal("Visible"), treasureChip:GetPropertyChangedSignal("Visible"), giftChip:GetPropertyChangedSignal("Visible") } do
 	signal:Connect(function()
 		layoutMissions()
 		placeMissionToggle()
@@ -2306,6 +2351,24 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 		toast(T(name .. "님 가게에 하트를 남겼어요 ♥", "You left a heart for " .. name .. " ♥"), T("내일 또 남길 수 있어요", "You can leave another tomorrow"), false, 3)
 	elseif kind == "heartAlready" then
 		toast(T("오늘은 이미 하트를 남겼어요", "Already left a heart today"), T("내일 또 남길 수 있어요", "Come back tomorrow"), false, 3)
+	elseif kind == "giftStart" then
+		toast(T("가구 선물 시간!", "Furniture gift time!"), T("3분 동안 15초마다 가게 앞에 상자가 떨어져요", "A gift box drops by your shop every 15s for 3 min"), true, 5)
+		playSfx("buy")
+	elseif kind == "giftOpened" then
+		local it = DecorData.byId[tostring(info.id)]
+		if it then
+			local rarity = DecorData.rarityOf(it)
+			toast(T(rarity.name .. "! " .. it.name, rarity.nameEn .. "! " .. it.nameEn), T("보관함에 넣었어요 · 꾸미기(B)에서 놓거나 팔아요", "Saved to storage · place or sell it in Decorate (B)"), rarity.id ~= "common", 3)
+			playSfx(if rarity.id == "common" then "pop" else "win")
+		end
+	elseif kind == "giftLegend" then
+		local it = DecorData.byId[tostring(info.id)]
+		if it and info.self ~= player then
+			toast(T(name .. "님이 전설 가구를 받았어요!", name .. " got a legendary gift!"), T(it.name, it.nameEn), true, 4)
+		end
+	elseif kind == "giftEnd" then
+		local opened = tonumber(info.opened) or 0
+		toast(T("가구 선물 시간 끝!", "Gift time is over!"), T("상자 " .. opened .. "개를 열었어요 · 다음은 15분 뒤", "You opened " .. opened .. " boxes · next in 15 min"), false, 4)
 	elseif kind == "heartGot" then
 		toast(T(name .. "님이 하트를 남겼어요 ♥", name .. " left you a heart ♥"), T("지금까지 ♥ ", "Total ♥ ") .. tostring(info.total or 0), true, 4)
 		playSfx("win")
@@ -2359,7 +2422,7 @@ Remotes.Announce.OnClientEvent:Connect(function(kind, info)
 			end)
 		end
 	elseif kind == "missionAll" and typeof(info) == "table" then
-		toast(T("미션 세트 완료!", "Mission set complete!"), T("보너스 +", "Bonus +") .. Format.number(info.amount, true) .. T(" · 30분 안에 새 미션이 나와요", " · new missions within 30 min"), true, 5)
+		toast(T("미션 세트 완료!", "Mission set complete!"), T("보너스 +", "Bonus +") .. Format.number(info.amount, true) .. T(" · 15분 뒤 새 미션이 나와요", " · new missions in 15 min"), true, 5)
 		playSfx("win")
 		bumpCounter(1.3)
 	end

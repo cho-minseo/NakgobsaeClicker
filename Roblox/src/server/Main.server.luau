@@ -20,6 +20,8 @@ local Leaderboard = require(script.Parent.Leaderboard)
 local Missions = require(Shared.Missions)
 local SeaData = require(Shared.SeaData)
 local Helpers = require(script.Parent.Helpers)
+local Gifts = require(script.Parent.Gifts)
+local DecorData = require(Shared.DecorData)
 
 local AUTOSAVE_INTERVAL = 60
 local SYNC_INTERVAL = 1
@@ -47,6 +49,12 @@ local HELPER_INTERVAL = { 540, 660 } -- 그다음 방문 간격 (약 10분)
 local HELPER_STAY = 60
 local HELPER_QUIET = 600
 
+-- 가구 선물 시간: 서버 시계로 15분마다(매시 7:30, 22:30, 37:30, 52:30) 3분 동안, 15초마다 내 부지에 상자가 하나씩 떨어진다
+local GIFT_PERIOD = 900
+local GIFT_OFFSET = 450 -- 정각에서 7분 30초 밀어서, 미션 세트(15분)와 겹치지 않을 때가 많게
+local GIFT_DURATION = 180
+local GIFT_EVERY = 15
+
 type Session = {
 	state: Economy.State,
 	production: Economy.Production,
@@ -67,6 +75,10 @@ type Session = {
 	nextHelperAt: number, -- 다음 엄마·친구 방문 시각 (os.clock)
 	helperRemove: (() -> ())?, -- 지금 와 있는 도우미 (없으면 nil)
 	helperKind: number, -- 다음에 올 도우미 (Helpers.kinds 번호, 번갈아)
+	giftRemove: (() -> ())?, -- 지금 떠 있는 가구 선물 상자
+	giftKey: string?, -- 마지막으로 상자를 떨어뜨린 차례 ("이벤트 시작:번호")
+	giftEvent: number?, -- 지금 참여 중인 가구 선물 시간 (시작 시각)
+	giftOpened: number, -- 이번 가구 선물 시간에 연 상자 수
 }
 
 local sessions: { [Player]: Session } = {}
@@ -74,6 +86,7 @@ local sessions: { [Player]: Session } = {}
 local helpedByHuman: (Player, Session, string) -> ()
 local receiveHeart: (Player, Session, string) -> ()
 local helperVisit: (Player, Session) -> ()
+local giftDebugStart: number? = nil -- Studio 테스트: 가구 선물 시간을 이 시각부터 연다
 
 Format.setEnglish(false)
 Plots.init()
@@ -100,6 +113,11 @@ end
 local function cpsNow(session: Session): number
 	local frenzy = if session.frenzyLeft > 0 then GameData.frenzyMultiplier else 1
 	return session.production.cps * frenzy * (1 + session.friendBoost + helpBoost(session)) * incomeMult(session)
+end
+
+-- 가구 판매가 기준 초당 수입 (대박 장사·도움 부스트 같은 잠깐짜리는 빼고, 게임패스·환생은 넣는다)
+local function sellBase(session: Session): number
+	return session.production.cps * incomeMult(session)
 end
 
 local function randomBetween(range: { number }): number
@@ -129,6 +147,8 @@ local function snapshot(session: Session)
 		rebirths = s.rebirths,
 		runBaked = s.runBaked,
 		decor = s.decor,
+		decorBag = s.decorBag,
+		sellBase = sellBase(session),
 		missions = s.missions,
 		tutorialDone = s.tutorialDone == true,
 		missionLeft = Missions.secondsLeft(),
@@ -222,12 +242,12 @@ local function ensureMissions(player: Player, session: Session): Missions.State
 		session.state.missions = m
 		session.dirty = true
 	elseif not m.nextAt and m.bonus then
-		-- 30분 새 세트가 생기기 전에 셋 다 끝낸 세이브: 다음 세트 시각이 없어 자정까지 멈춰 있었다 → 지금부터 30분 뒤
+		-- 새 세트 시간이 생기기 전에 셋 다 끝낸 세이브: 다음 세트 시각이 없어 자정까지 멈춰 있었다 → 지금부터 15분 뒤
 		m.nextAt = os.time() + Missions.REFILL_SECONDS
 		session.dirty = true
 	end
 	if m.nextAt and os.time() >= m.nextAt then
-		-- 다 끝내고 30분이 지났으면 오늘의 다음 세트
+		-- 다 끝내고 15분이 지났으면 오늘의 다음 세트
 		m = Missions.newState(today, player.UserId, (m.round or 1) + 1)
 		session.state.missions = m
 		session.dirty = true
@@ -332,6 +352,11 @@ Decor.init({
 	end,
 	sync = sync,
 	plotOf = Plots.of,
+	sellBase = function(player: Player): number
+		local session = sessions[player]
+		return if session then sellBase(session) else 0
+	end,
+	earn = earn,
 })
 
 -- 명예의 전당 게시판: 광장 밖 잔디, 분수 뒤(30도, 반지름 45)에서 광장 가운데를 본다
@@ -523,6 +548,10 @@ local function onPlayerAdded(player: Player)
 		nextHelperAt = os.clock() + randomBetween(HELPER_FIRST),
 		helperRemove = nil,
 		helperKind = math.random(1, #Helpers.kinds),
+		giftRemove = nil,
+		giftKey = nil,
+		giftEvent = nil,
+		giftOpened = 0,
 	}
 	sessions[player] = session
 	ensureMissions(player, session)
@@ -662,6 +691,13 @@ local function onPlayerAdded(player: Player)
 				sync(player, session)
 			end
 		end)
+		-- player:SetAttribute("DebugGift", true): 가구 선물 시간을 지금 시작한다 (서버 전체)
+		player:GetAttributeChangedSignal("DebugGift"):Connect(function()
+			if player:GetAttribute("DebugGift") then
+				player:SetAttribute("DebugGift", nil)
+				giftDebugStart = workspace:GetServerTimeNow()
+			end
+		end)
 		-- player:SetAttribute("DebugHelper", "mom"|"friend"): 엄마·친구 도우미를 지금 부른다
 		player:GetAttributeChangedSignal("DebugHelper"):Connect(function()
 			local id = player:GetAttribute("DebugHelper")
@@ -734,6 +770,10 @@ local function onPlayerRemoving(player: Player)
 	if session and session.helperRemove then
 		session.helperRemove()
 		session.helperRemove = nil
+	end
+	if session and session.giftRemove then
+		session.giftRemove()
+		session.giftRemove = nil
 	end
 	if session and session.plot then
 		Decor.clear(session.plot)
@@ -987,6 +1027,88 @@ Remotes.Buy.OnServerEvent:Connect(function(player, kind, index, amount)
 	sync(player, session)
 end)
 
+-- ---------------------------------------------------------------- 가구 선물 시간
+-- 지금 열려 있으면 (true, 시작 시각), 아니면 (false, 다음 시작 시각). 서버 시계 기준이라 모두 같은 때 열린다.
+local function giftPhase(now: number): (boolean, number)
+	if giftDebugStart and now - giftDebugStart < GIFT_DURATION then
+		return true, giftDebugStart
+	end
+	local t = (now - GIFT_OFFSET) % GIFT_PERIOD
+	local start = now - t
+	if t < GIFT_DURATION then
+		return true, start
+	end
+	return false, start + GIFT_PERIOD
+end
+
+-- 내 부지 앞쪽 잔디 (평상 양옆, 냄비에서 잘 보이는 곳). 가게·건물 줄·입구 길은 피한다.
+local function giftSpot(plot): CFrame
+	local side = if math.random() < 0.5 then -1 else 1
+	return plot.origin * CFrame.new(side * math.random(16, 36), 0.5, math.random(-50, -22))
+end
+
+local function openGift(player: Player, session: Session)
+	local it = DecorData.roll()
+	local bag = session.state.decorBag
+	bag[it.id] = math.min((bag[it.id] or 0) + 1, DecorData.BagMaxEach)
+	session.giftOpened += 1
+	local rarity = DecorData.rarityOf(it)
+	Remotes.Announce:FireClient(player, "giftOpened", { id = it.id, rarity = rarity.id, count = bag[it.id] })
+	if rarity.id == "legendary" then
+		Remotes.Announce:FireAllClients("giftLegend", { name = player.DisplayName, id = it.id, self = player })
+	end
+	sync(player, session)
+end
+
+local function dropGift(player: Player, session: Session)
+	if session.giftRemove then
+		session.giftRemove()
+	end
+	session.giftRemove = Gifts.spawn(session.plot.model, giftSpot(session.plot), GIFT_EVERY, function(clicker)
+		-- 내 부지 상자는 나만 연다
+		if clicker ~= player or sessions[player] ~= session then
+			return false
+		end
+		session.giftRemove = nil
+		openGift(player, session)
+		return true
+	end)
+end
+
+local giftWasActive = false
+local function updateGifts()
+	local now = workspace:GetServerTimeNow()
+	local active, at = giftPhase(now)
+	-- 화면 카운트다운용 (클라이언트는 GetServerTimeNow와 비교한다)
+	ReplicatedStorage:SetAttribute("GiftEndsAt", if active then at + GIFT_DURATION else nil)
+	ReplicatedStorage:SetAttribute("GiftNextAt", if active then nil else at)
+	if active then
+		local key = string.format("%d:%d", at, math.floor((now - at) / GIFT_EVERY))
+		for player, session in sessions do
+			if not session.plot then
+				continue
+			end
+			if session.giftEvent ~= at then
+				session.giftEvent = at
+				session.giftOpened = 0
+				Remotes.Announce:FireClient(player, "giftStart", { seconds = math.ceil(at + GIFT_DURATION - now), every = GIFT_EVERY })
+			end
+			if session.giftKey ~= key then
+				session.giftKey = key
+				dropGift(player, session)
+			end
+		end
+	elseif giftWasActive then
+		for player, session in sessions do
+			if session.giftEvent then
+				Remotes.Announce:FireClient(player, "giftEnd", { opened = session.giftOpened })
+				session.giftEvent = nil
+			end
+		end
+	end
+	giftWasActive = active
+end
+
 -- 생산: 매 프레임 조금씩 벌고, 1초마다 화면에 보낸다.
 local syncTimer, saveTimer = 0, 0
 RunService.Heartbeat:Connect(function(dt)
@@ -1017,6 +1139,7 @@ RunService.Heartbeat:Connect(function(dt)
 			end
 		end
 	end
+	updateGifts()
 	if #Players:GetPlayers() >= 2 and not plazaGoldenUp then
 		plazaGoldenTimer -= dt
 		if plazaGoldenTimer <= 0 then

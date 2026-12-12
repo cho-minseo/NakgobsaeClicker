@@ -73,6 +73,47 @@ for _, it in DecorData.items do
 	DecorData.byId[it.id] = it
 end
 
+-- ---------------------------------------------------------------- 가구 선물 (등급 · 팔기)
+-- 등급은 가격으로 정한다: 1,000 아래 일반, 10,000 아래 희귀, 그 위(분수·동상·황금 낙곱새) 전설.
+-- 판매가는 "지금 초당 수입 × 등급별 초" (사는 값의 절반보다는 적지 않게). 선물로 받은 것만 팔 수 있어서 사서 되팔기는 안 된다.
+export type Rarity = { id: string, name: string, nameEn: string, chance: number, sellSeconds: number, color: Color3 }
+DecorData.rarities = {
+	{ id = "common", name = "일반", nameEn = "Common", chance = 0.80, sellSeconds = 20, color = Color3.fromRGB(130, 104, 84) },
+	{ id = "rare", name = "희귀", nameEn = "Rare", chance = 0.17, sellSeconds = 60, color = Color3.fromRGB(40, 120, 220) },
+	{ id = "legendary", name = "전설", nameEn = "Legendary", chance = 0.03, sellSeconds = 300, color = Color3.fromRGB(196, 110, 0) },
+} :: { Rarity }
+DecorData.BagMaxEach = 999
+
+function DecorData.rarityOf(it: Item): Rarity
+	local r = DecorData.rarities
+	return if it.cost < 1000 then r[1] elseif it.cost < 10000 then r[2] else r[3]
+end
+
+-- perSecond: 판매가 기준 초당 수입 (서버가 보내 준 값)
+function DecorData.sellValue(it: Item, perSecond: number): number
+	return math.floor(math.max(it.cost * DecorData.RefundRate, perSecond * DecorData.rarityOf(it).sellSeconds))
+end
+
+-- 선물 상자에서 나올 가구 하나 (등급을 먼저 뽑고, 그 등급 안에서 고르게)
+function DecorData.roll(): Item
+	local roll = math.random()
+	local tier = DecorData.rarities[#DecorData.rarities]
+	for _, r in DecorData.rarities do
+		if roll < r.chance then
+			tier = r
+			break
+		end
+		roll -= r.chance
+	end
+	local pool = {}
+	for _, it in DecorData.items do
+		if DecorData.rarityOf(it) == tier then
+			table.insert(pool, it)
+		end
+	end
+	return pool[math.random(#pool)]
+end
+
 -- 못 놓는 자리 (부지 기준 칸(stud) 좌표 사각형 x0, z0, x1, z1)
 -- 내 가게(평상·데크·의자), 건물 줄(가장 커졌을 때 크기), 입구에서 냄비로 걸어가는 길
 DecorData.Blocked = {
