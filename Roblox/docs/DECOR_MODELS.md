@@ -98,3 +98,21 @@ print("DecorModels:", #folder:GetChildren())
 | jeongja | 정자 | 4×4 | 77894277703695 |
 
 모두 `ServerStorage.DecorModels/<id>`에 있고, 위 되살리기 스크립트의 목록에 id·에셋 번호를 더하면 다시 넣을 수 있다.
+
+## 건물 카툰 통일 (12/12)
+
+건물을 한 스타일(둥글둥글 카툰)로 맞추려고 AI로 새로 만들었다. `ServerStorage.BuildingModels/<id>`에 있고,
+예전 모델(스토어 헛간·배 등)은 `ServerStorage.BuildingModelsOld`에 남겨 두었다. 갯벌 체험장·새우 양식장은 이미 카툰이라 그대로.
+건물 크기는 `shared/PlotLayout.luau`의 `sizes`(다 지었을 때 긴 쪽 길이)로 정한다.
+
+| 건물 id | 에셋 |
+|---|---|
+| part_timer | 134506822057934 |
+| cow_ranch | 103222495600133 |
+| gopchang_alley | 89657837825397 |
+| octopus_trap_fleet | (두 번째 생성 · Studio에만) |
+| shrimp_trawler | 121004448773265 |
+| franchise | 97202854954292 |
+| giant_octopus_shrine | 136895902412637 |
+| space_ranch | 120592692697715 |
+| parallel_kitchen | 90143996370374 |

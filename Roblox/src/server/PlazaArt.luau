@@ -11,7 +11,7 @@ local DecorModels = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChil
 local PlazaArt = {}
 
 local PLAZA_RADIUS = 35
-local GROUND_RADIUS = 240 -- 모든 부지(중심 반지름 150, 한 변 116)를 덮는 잔디
+local GROUND_RADIUS = 310 -- 모든 부지(중심 반지름 190, 가로 148 · 뒤로 90)를 덮는 잔디
 local PATH_COUNT = 6
 
 local C = {

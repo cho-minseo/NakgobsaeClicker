@@ -6,6 +6,7 @@
 local Shared = script.Parent
 local SeaData = require(Shared.SeaData)
 local FarmData = require(Shared.FarmData)
+local PlotLayout = require(Shared.PlotLayout)
 
 export type Unlock = { rebirths: number?, sea: boolean?, farm: boolean?, pass: string? }
 export type Item = {
@@ -25,8 +26,10 @@ local DecorData = {}
 DecorData.GRID = 2
 DecorData.MaxItems = 150
 DecorData.RefundRate = 0.5
--- 부지 안쪽 끝 (칸 단위). 부지는 116칸 정사각형이라 가장자리 2칸은 남긴다.
-DecorData.Bounds = 28
+-- 부지 안쪽 끝 (꾸미기 칸 단위 · 한 칸 = GRID stud). 가장자리 2 stud는 남긴다. (부지 크기는 PlotLayout)
+DecorData.BoundsX = 36
+DecorData.BoundsFront = -28
+DecorData.BoundsBack = 44
 
 DecorData.categories = {
 	{ id = "nature", name = "자연", nameEn = "Nature" },
@@ -97,9 +100,14 @@ function DecorData.rarityOf(it: Item): Rarity
 	return if it.cost < 1000 then r[1] elseif it.cost < 10000 then r[2] else r[3]
 end
 
--- perSecond: 판매가 기준 초당 수입 (서버가 보내 준 값)
-function DecorData.sellValue(it: Item, perSecond: number): number
-	return math.floor(math.max(it.cost * DecorData.RefundRate, perSecond * DecorData.rarityOf(it).sellSeconds))
+-- 보관함 가구를 팔면 상점 값의 절반
+function DecorData.sellValue(it: Item): number
+	return math.floor(it.cost * DecorData.RefundRate)
+end
+
+-- 꾸러미(로벅스) 가구: 사면 보관함 없이 몇 개든 놓는다
+function DecorData.isBundle(it: Item): boolean
+	return it.unlock ~= nil and it.unlock.pass ~= nil
 end
 
 -- 선물 상자에서 나올 가구 하나 (등급을 먼저 뽑고, 그 등급 안에서 고르게)
@@ -124,12 +132,7 @@ end
 
 -- 못 놓는 자리 (부지 기준 칸(stud) 좌표 사각형 x0, z0, x1, z1)
 -- 내 가게(평상·데크·의자), 건물 줄(가장 커졌을 때 크기), 입구에서 냄비로 걸어가는 길
-DecorData.Blocked = {
-	{ -13, -44, 13, -17 },
-	{ -49, -17, 49, 31 },
-	{ -49, 28, 25, 55 },
-	{ -4, -58, 4, -44 },
-}
+DecorData.Blocked = PlotLayout.blocked
 
 local function seaComplete(found: { [string]: boolean }): boolean
 	return SeaData.completedZones(found) >= #SeaData.zones
@@ -203,8 +206,8 @@ function DecorData.canPlace(entries: { Entry }, entry: Entry): boolean
 		return false
 	end
 	local x0, z0, x1, z1 = rectOf(entry)
-	local limit = DecorData.Bounds * DecorData.GRID
-	if x0 < -limit or z0 < -limit or x1 > limit or z1 > limit then
+	local g = DecorData.GRID
+	if x0 < -DecorData.BoundsX * g or x1 > DecorData.BoundsX * g or z0 < DecorData.BoundsFront * g or z1 > DecorData.BoundsBack * g then
 		return false
 	end
 	for _, b in DecorData.Blocked do

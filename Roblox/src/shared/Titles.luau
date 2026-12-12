@@ -50,6 +50,14 @@ local function farmComplete(found: { [string]: boolean }): boolean
 	return true
 end
 
+-- 도감 완성 (칭호 · 수입 보너스 둘 다 쓴다)
+Titles.seaComplete = seaComplete
+Titles.farmComplete = farmComplete
+Titles.IndexBonus = 0.1 -- 도감 하나를 다 채울 때마다 모든 수입 +10% (영구)
+function Titles.indexBonus(found: { [string]: boolean }): number
+	return Titles.IndexBonus * ((if seaComplete(found) then 1 else 0) + (if farmComplete(found) then 1 else 0))
+end
+
 local function title(id: string, name: string, nameEn: string, how: string, howEn: string, color: Color3, check: ((Progress) -> boolean)?, pass: string?, text: Color3?): Title
 	return { id = id, name = name, nameEn = nameEn, how = how, howEn = howEn, color = color, check = check, pass = pass, text = text }
 end

@@ -10,6 +10,7 @@ local CollectionService = game:GetService("CollectionService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameData = require(Shared.GameData)
+local PlotLayout = require(Shared.PlotLayout)
 local Economy = require(Shared.Economy)
 local HomeShop = require(script.Parent.HomeShop)
 local BuildingArt = require(script.Parent.BuildingArt)
@@ -19,9 +20,9 @@ local PlotArt = require(script.Parent.PlotArt)
 local Plots = {}
 
 local PLOT_COUNT = 6
-local RING_RADIUS = 150
-local PLOT_SIZE = 116
-local SLOT_SPACING = 24
+local RING_RADIUS = PlotLayout.RING_RADIUS
+local PLOT_WIDTH = PlotLayout.WIDTH
+local PLOT_FRONT, PLOT_BACK = PlotLayout.FRONT, PlotLayout.BACK
 
 local COLORS = {
 	grass = Color3.fromRGB(122, 178, 92),
@@ -107,13 +108,16 @@ do
 	end
 end
 
+-- 건물 자리 (PlotLayout에 정한 곳 · 없으면 예전 격자)
 local function slotOffset(i: number): CFrame
+	local spot = PlotLayout.spots[GameData.buildings[i].id]
+	if spot then
+		return CFrame.new(spot.x, 0, spot.z) * CFrame.Angles(0, math.pi, 0)
+	end
 	local cell = gridIndex[i] or i
 	local row = (cell - 1) // SLOT_COLUMNS
 	local col = (cell - 1) % SLOT_COLUMNS
-	local x = (col - (SLOT_COLUMNS - 1) / 2) * SLOT_SPACING
-	local z = -4 + row * 22
-	return CFrame.new(x, 0, z) * CFrame.Angles(0, math.pi, 0)
+	return CFrame.new((col - (SLOT_COLUMNS - 1) / 2) * 24, 0, -4 + row * 22) * CFrame.Angles(0, math.pi, 0)
 end
 
 local function buildPot(model: Model, origin: CFrame): (BasePart, ClickDetector)
@@ -208,15 +212,15 @@ local function buildPlot(index: number): Plot
 
 	part({
 		Name = "Ground",
-		Size = Vector3.new(PLOT_SIZE, 1, PLOT_SIZE),
-		CFrame = origin * CFrame.new(0, 0, 0),
+		Size = Vector3.new(PLOT_WIDTH, 1, PLOT_BACK - PLOT_FRONT),
+		CFrame = origin * CFrame.new(0, 0, (PLOT_FRONT + PLOT_BACK) / 2),
 		Color = COLORS.grass,
 		Material = Enum.Material.Grass,
 	}).Parent = model
 	part({
 		Name = "Path",
-		Size = Vector3.new(8, 1.05, RING_RADIUS - PLOT_SIZE / 2 - 34),
-		CFrame = origin * CFrame.new(0, 0, -(PLOT_SIZE / 2 + (RING_RADIUS - PLOT_SIZE / 2 - 34) / 2)),
+		Size = Vector3.new(8, 1.05, RING_RADIUS + PLOT_FRONT - 34),
+		CFrame = origin * CFrame.new(0, 0, PLOT_FRONT - (RING_RADIUS + PLOT_FRONT - 34) / 2),
 		Color = COLORS.path,
 		Material = Enum.Material.Sand,
 	}).Parent = model
@@ -395,20 +399,21 @@ local function buildBuilding(plot: Plot, i: number, stage: number, animate: bool
 	local base = plot.origin * slotOffset(i)
 	local height = 6 + stage * 3
 	local custom = ServerStorage:FindFirstChild("BuildingModels")
-	-- 프랜차이즈는 코드로 만든 모양(BuildingArt)이 더 나아 그걸 쓴다.
-	-- 나머지는 ServerStorage.BuildingModels에 진짜 모델(스토어·AI)이 있으면 그걸, 없으면 BuildingArt를 쓴다.
+	-- ServerStorage.BuildingModels에 AI 모델(한 스타일로 맞춘 카툰)이 있으면 그걸, 없으면 코드로 만든 BuildingArt를 쓴다.
 	local stored = custom and custom:FindFirstChild(info.id)
-	local template = if info.id == "franchise" then BuildingArt.build(info.id) or stored else stored or BuildingArt.build(info.id)
+	local template = stored or BuildingArt.build(info.id)
 	local main: BasePart
 	local modelScale = 1 -- 가져온 모델을 몇 배로 키웠는지 (알바생도 같은 비율로 키워 수레와 키를 맞춘다)
 
 	if template and template:IsA("Model") then
-		-- 가져온 모델은 크기가 제각각이라, 가로·세로 중 긴 쪽을 칸 크기에 맞춘 뒤 단계마다 조금씩 키운다.
+		-- 가져온 모델은 크기가 제각각이라, 가로·세로 중 긴 쪽을 그 건물의 실제 크기(PlotLayout.sizes)에 맞춘다.
+		-- 단계마다 조금씩 커져서 마지막 단계에 딱 그 크기가 된다.
 		local copy = template:Clone()
 		copy:PivotTo(base)
 		local _, rawSize = copy:GetBoundingBox()
-		local fit = SLOT_SPACING * 0.75 / math.max(rawSize.X, rawSize.Z, 0.1)
-		modelScale = fit * (0.8 + stage * 0.1)
+		local target = PlotLayout.sizes[info.id] or 18
+		local fit = target / math.max(rawSize.X, rawSize.Z, 0.1)
+		modelScale = fit * (0.75 + stage * 0.05)
 		copy:ScaleTo(copy:GetScale() * modelScale)
 		-- 바닥에 딱 붙이고 칸 한가운데로 (UFO처럼 HoverHeight가 있으면 그만큼 띄운다)
 		local box, size = copy:GetBoundingBox()
@@ -457,11 +462,11 @@ local function buildBuilding(plot: Plot, i: number, stage: number, animate: bool
 	if workerTemplate then
 		local box, size = slot:GetBoundingBox()
 		-- 노점은 냄비 반대쪽이 열려 있어서, 알바생은 수레 뒤(칸 기준 -Z)에 서서 냄비 쪽을 보고 일한다.
-		local front = base * CFrame.new(0, 0, -(size.Z / 2 + 1.2 * modelScale))
+		local front = base * CFrame.new(0, 0, -(size.Z / 2 + 1.5))
 		for k = 1, math.min(stage, 3) do
 			local worker = workerTemplate:Clone()
-			worker:ScaleTo(worker:GetScale() * modelScale)
-			local x = (k - (math.min(stage, 3) + 1) / 2) * 3.4 * modelScale
+			-- 사람 키는 건물 크기와 상관없이 그대로
+			local x = (k - (math.min(stage, 3) + 1) / 2) * 3.4
 			local stand = front * CFrame.new(x, 0, 0)
 			-- 수레를 바라보게 세우고, 발을 바닥에 붙인다
 			worker:PivotTo(CFrame.lookAt(stand.Position, Vector3.new(box.Position.X, stand.Position.Y, box.Position.Z)))

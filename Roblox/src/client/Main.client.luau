@@ -689,42 +689,73 @@ refreshStore()
 
 -- ---------------------------------------------------------------- 황금 낙곱새 알림
 
--- 화면 맨 위 가운데에 잠깐 뜨는 카드. 금색 테두리, 톡 튀어나왔다가 사라진다.
--- duration초 뒤에 저절로 닫히고, 돌려주는 함수를 부르면 바로 닫힌다.
-local toastSlots = {}
+-- 화면 맨 위 가운데에 잠깐 뜨는 알림. 카드 없이 테두리 친 글씨만, 톡 튀어나왔다가 사라진다.
+-- 한 번에 하나만 그 자리에 뜬다. 뒤에 알림이 기다리면 지금 것은 조금(1.6초) 보여 준 뒤 닫고, 같은 자리에서 다음 것이 튀어나온다.
+-- duration초 뒤에 저절로 닫히고, 돌려주는 함수를 부르면 바로 닫힌다 (아직 차례를 기다리는 중이면 줄에서 빠진다).
+local toastState = { queue = {} :: { any }, current = nil :: any }
 local function toast(title: string, sub: string, gold: boolean, duration: number?): (() -> (), TextLabel)
-	local slot = 1
-	while toastSlots[slot] do
-		slot += 1
-	end
-	toastSlots[slot] = true
 	local holder = make("Frame", {
 		Name = "Toast",
-		Size = UDim2.fromOffset(380, 84),
-		Position = UDim2.new(0.5, 0, 0, toastTop + toastShift + (slot - 1) * 92 * uiScale),
+		Size = UDim2.fromOffset(460, 76),
 		AnchorPoint = Vector2.new(0.5, 0),
-		BackgroundColor3 = if gold then Color3.fromRGB(244, 168, 20) else C.shadow,
-		Parent = gui,
-	}, { corner(16) })
-	local face = make("Frame", { Size = UDim2.new(1, 0, 1, -5), BackgroundColor3 = C.cream, Parent = holder }, { corner(16) })
-	text({ Parent = face, Size = UDim2.new(1, -24, 0, 40), Position = UDim2.fromOffset(12, 6), Font = TITLE_FONT, TextSize = 28, AlignX = Enum.TextXAlignment.Center, Text = title, Color = if gold then Color3.fromRGB(196, 110, 0) else C.ink })
-	local subLabel = text({ Parent = face, Size = UDim2.new(1, -24, 0, 24), Position = UDim2.fromOffset(12, 46), TextSize = 17, AlignX = Enum.TextXAlignment.Center, Text = sub, Color = C.inkSoft })
+		BackgroundTransparency = 1,
+	})
+	local titleLabel = text({ Parent = holder, Size = UDim2.new(1, 0, 0, 42), Font = TITLE_FONT, TextSize = 32, AlignX = Enum.TextXAlignment.Center, Text = title, Color = if gold then Color3.fromRGB(255, 206, 70) else C.cream })
+	make("UIStroke", { Color = Color3.fromRGB(58, 30, 12), Thickness = 3, Parent = titleLabel })
+	local subLabel = text({ Parent = holder, Size = UDim2.new(1, 0, 0, 26), Position = UDim2.fromOffset(0, 44), TextSize = 18, AlignX = Enum.TextXAlignment.Center, Text = sub, Color = C.cream })
+	make("UIStroke", { Color = Color3.fromRGB(58, 30, 12), Thickness = 2.2, Parent = subLabel })
 	local scale = make("UIScale", { Scale = 0.6 * uiScale, Parent = holder })
-	TweenService:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = uiScale }):Play()
-	local open = true
-	local function close()
-		if not open then
+	local entry = { shown = false, closed = false, shownAt = 0 }
+	local function showNext()
+		if toastState.current or #toastState.queue == 0 then
 			return
 		end
-		open = false
-		local out = TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0 })
+		table.remove(toastState.queue, 1).show()
+	end
+	local function close()
+		if entry.closed then
+			return
+		end
+		entry.closed = true
+		if not entry.shown then
+			local at = table.find(toastState.queue, entry)
+			if at then
+				table.remove(toastState.queue, at)
+			end
+			holder:Destroy()
+			return
+		end
+		local out = TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0 })
 		out:Play()
-		toastSlots[slot] = nil -- 닫히는 중인 자리도 바로 비워서, 다음 알림이 같은 자리에 뜨게
 		out.Completed:Connect(function()
 			holder:Destroy()
+			if toastState.current == entry then
+				toastState.current = nil
+			end
+			showNext()
 		end)
 	end
-	task.delay(duration or 2.8, close)
+	entry.close = close
+	entry.show = function()
+		entry.shown = true
+		entry.shownAt = os.clock()
+		toastState.current = entry
+		holder.Position = UDim2.new(0.5, 0, 0, toastTop + toastShift)
+		holder.Parent = gui
+		TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = uiScale }):Play()
+		task.delay(duration or 2.8, close)
+		if #toastState.queue > 0 then
+			task.delay(1.6, close)
+		end
+	end
+	table.insert(toastState.queue, entry)
+	local current = toastState.current
+	if current then
+		-- 지금 떠 있는 알림은 1.6초는 보여 준 뒤 닫고 다음 차례로
+		task.delay(math.max(0, current.shownAt + 1.6 - os.clock()), current.close)
+	else
+		showNext()
+	end
 	return close, subLabel
 end
 
@@ -1601,6 +1632,7 @@ local function refreshFarmIndex()
 	end
 	panelTitle.Text = T("농장·목장 도감  ", "Farm Index  ") .. count .. " / " .. FarmData.totalItems
 	panelSub.Text = T("광장 서쪽 문 → 시골 장터 · 처음 얻은 재료는 세 배", "West plaza gate → Countryside · first finds pay ×3")
+		.. (if count >= FarmData.totalItems then T("  ·  완성! 수입 +10%", "  ·  Done! Income +10%") else T("  ·  다 채우면 수입 +10%", "  ·  Complete for +10% income"))
 end
 
 local function refreshSeaIndex()
@@ -1614,8 +1646,8 @@ local function refreshSeaIndex()
 	local tier = SeaData.NetTiers[tierIndex]
 	panelTitle.Text = T("바다 도감  ", "Sea Index  ") .. count .. " / " .. SeaData.totalItems
 	panelSub.Text = T(
-		"뜰채 " .. tierIndex .. "단계 · 밀치는 거리 " .. tier.range .. "칸 · 구역 하나를 다 채우면 뜰채가 강해져요",
-		"Net level " .. tierIndex .. " · reach " .. tier.range .. " · complete a zone to upgrade"
+		"뜰채 " .. tierIndex .. "단계 · 구역을 채우면 뜰채가 강해져요" .. (if count >= SeaData.totalItems then "  ·  완성! 수입 +10%" else "  ·  다 채우면 수입 +10%"),
+		"Net level " .. tierIndex .. " · zones upgrade it" .. (if count >= SeaData.totalItems then "  ·  Done! Income +10%" else "  ·  Complete for +10% income")
 	)
 	for z, zone in SeaData.zones do
 		local have = 0
@@ -1740,8 +1772,42 @@ Remotes.State.OnClientEvent:Connect(function(snapshot)
 		refreshPassButton()
 	end
 end)
-Remotes.Announce.OnClientEvent:Connect(function(kind)
-	if kind == "passBought" then
+-- 도감 완성 축하 창 (수입 +10% · 칭호 · 가구)
+do -- (지역 변수 한도 때문에 블록 안에)
+local showIndexComplete = function(kind: string)
+	local sea = kind == "sea"
+	local holder = make("Frame", { Name = "IndexComplete", Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, ZIndex = 50, Parent = gui })
+	local face = card({ Size = UDim2.fromOffset(400, 300), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), Depth = 6, Parent = holder })
+	for _, d in { face.Parent, face } do
+		(d :: GuiObject).ZIndex = 51
+	end
+	local function line(y: number, h: number, str: string, size: number, color: Color3, font: Font?)
+		local t = text({ Text = str, Size = UDim2.new(1, -40, 0, h), Position = UDim2.fromOffset(20, y), TextSize = size, Color = color, Font = font, AlignX = Enum.TextXAlignment.Center, Parent = face })
+		t.ZIndex = 52
+		return t
+	end
+	line(22, 40, if sea then T("바다 도감 완성!", "Sea Index complete!") else T("농장·목장 도감 완성!", "Farm Index complete!"), 30, C.ink, TITLE_FONT)
+	line(70, 22, T("보상", "Rewards"), 15, C.inkSoft)
+	line(100, 30, T("모든 수입 +10% (영구)", "All income +10% (forever)"), 22, C.red)
+	line(138, 26, if sea then T("칭호 「바다 탐험가」", "Title: Sea Explorer") else T("칭호 「시골 농부」", "Title: Country Farmer"), 18, C.ink)
+	line(168, 26, if sea then T("가구 「해파리 등불」 (가구 상점 → 특별)", "Decor: Jellyfish Lamp (Furniture → Special)") else T("가구 「허수아비」 (가구 상점 → 특별)", "Decor: Scarecrow (Furniture → Special)"), 18, C.ink)
+	local okFace = card({ Size = UDim2.fromOffset(160, 46), Position = UDim2.new(0.5, 0, 1, -20), AnchorPoint = Vector2.new(0.5, 1), Color = C.red, ShadowColor = C.redDark, Depth = 4, Parent = face })
+	for _, d in { okFace.Parent, okFace } do
+		(d :: GuiObject).ZIndex = 52
+	end
+	local ok = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = T("좋아요!", "Nice!"), FontFace = BODY_FONT, TextSize = 20, TextColor3 = C.cream, ZIndex = 53, Parent = okFace })
+	ok.MouseButton1Click:Connect(function()
+		holder:Destroy()
+		playSfx("tap", 0.05)
+	end)
+	playSfx("win")
+	bumpCounter(1.25)
+end
+
+Remotes.Announce.OnClientEvent:Connect(function(kind, info)
+	if kind == "indexComplete" then
+		showIndexComplete(info.kind)
+	elseif kind == "passBought" then
 		toast(T("낙곱새 2배!", "Double stew!"), T("이제 모든 수입이 2배예요 · 고마워요!", "All income is doubled · thank you!"), true, 5)
 		playSfx("win")
 		bumpCounter(1.25)
@@ -1750,6 +1816,7 @@ Remotes.Announce.OnClientEvent:Connect(function(kind)
 		playSfx("win")
 	end
 end)
+end
 
 -- ---------- 환생: 버튼은 환생할 수 있을 때만 빨강. 누르면 확인 창.
 local rebirthFace = card({ Name = "RebirthToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -400, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
@@ -2005,12 +2072,19 @@ local function checkNewTitles()
 		end
 	end
 	if knownTitles then
-		for id in now do
-			if not knownTitles[id] then
-				local t = Titles.byId[id]
-				toast(T("새 칭호: " .. t.name, "New title: " .. t.nameEn), T("칭호 창에서 달 수 있어요", "Wear it from Titles"), true, 5)
-				playSfx("win")
+		-- 한꺼번에 여러 개 생기면(큰 돈을 한 번에 벌 때 등) 알림 하나로 묶는다
+		local fresh = {}
+		for _, t in Titles.list do
+			if now[t.id] and not knownTitles[t.id] then
+				table.insert(fresh, T(t.name, t.nameEn))
 			end
+		end
+		if #fresh == 1 then
+			toast(T("새 칭호: ", "New title: ") .. fresh[1], T("프로필 → 칭호에서 달 수 있어요", "Wear it from Profile → Titles"), true, 4)
+			playSfx("win")
+		elseif #fresh > 1 then
+			toast(T("새 칭호 " .. #fresh .. "개!", #fresh .. " new titles!"), table.concat(fresh, " · "), true, 5)
+			playSfx("win")
 		end
 	end
 	knownTitles = now
@@ -2061,8 +2135,112 @@ local decorHolder = decorFace.Parent :: Frame
 local decorButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("꾸미기", "Decorate"), Parent = decorFace })
 decorButton.MouseButton1Click:Connect(function()
 	playSfx("tap", 0.05)
+	player:SetAttribute("DecorMode", "place")
 	player:SetAttribute("Decorating", true)
 end)
+
+-- ---------- 가구 상점 버튼: 같은 꾸미기 창을 상점으로 연다 (사면 보관함으로)
+-- (Main은 지역 변수가 200개 한도에 가까워서, 새 화면 조각은 이 표 하나에 담는다)
+local ui = {} :: any
+ui.shopFace = card({ Name = "DecorShopToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -272, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+ui.shopHolder = ui.shopFace.Parent :: Frame
+make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("가구 상점", "Furniture"), Parent = ui.shopFace }).MouseButton1Click:Connect(function()
+	playSfx("tap", 0.05)
+	player:SetAttribute("DecorMode", "shop")
+	player:SetAttribute("Decorating", true)
+end)
+
+-- ---------- 프로필: 칭호 · 도감 · 환생 버튼을 한 창에 모은다 (아래 버튼 줄을 줄이려고)
+ui.profileFace = card({ Name = "ProfileToggle", Size = UDim2.fromOffset(120, 42), Position = UDim2.new(1, -144, 1, -12), AnchorPoint = Vector2.new(1, 1), Depth = 4, Parent = gui })
+ui.profileHolder = ui.profileFace.Parent :: Frame
+ui.profilePanelHolder = make("Frame", { Name = "ProfilePanel", Size = UDim2.fromOffset(440, 250), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.shadow, Visible = false, ZIndex = 20, Parent = gui }, { corner(18) })
+do
+	local profileScale = make("UIScale", { Parent = ui.profilePanelHolder })
+	ui.fitProfilePanel = function()
+		local size = gui.AbsoluteSize
+		profileScale.Scale = math.min(1, (size.X - 24) / 440, (size.Y - 24) / 250)
+	end
+end
+do
+	local profileFace, profilePanelHolder, fitProfilePanel = ui.profileFace, ui.profilePanelHolder, ui.fitProfilePanel
+	local profileButton = make("TextButton", { Name = "Button", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, FontFace = TITLE_FONT, TextSize = 18, TextColor3 = C.ink, Text = T("프로필", "Profile"), Parent = profileFace })
+	-- 환생할 수 있으면 프로필 버튼 오른쪽 위에 빨간 점
+	local dot = make("Frame", { Name = "Dot", Size = UDim2.fromOffset(14, 14), Position = UDim2.new(1, -2, 0, 2), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = C.red, Visible = false, ZIndex = 5, Parent = profileFace }, { corner(7) })
+	make("UIStroke", { Color = C.cream, Thickness = 2, Parent = dot })
+	local function refreshDot()
+		dot.Visible = rebirthFace.BackgroundColor3 == C.red
+	end
+	rebirthFace:GetPropertyChangedSignal("BackgroundColor3"):Connect(refreshDot)
+	refreshDot()
+
+	local face = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), BackgroundColor3 = C.cream, ZIndex = 20, Parent = profilePanelHolder }, { corner(18) })
+	local nameLabel = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -90, 0, 34), Position = UDim2.fromOffset(24, 18), FontFace = TITLE_FONT, TextSize = 26, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = player.DisplayName, ZIndex = 21, Parent = face })
+	local titleLine = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -48, 0, 24), Position = UDim2.fromOffset(24, 56), FontFace = BODY_FONT, TextSize = 17, TextColor3 = C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, RichText = true, Text = "", ZIndex = 21, Parent = face })
+	local multLine = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -48, 0, 52), Position = UDim2.fromOffset(24, 86), FontFace = BODY_FONT, TextSize = 16, TextColor3 = C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextWrapped = true, RichText = true, Text = "", ZIndex = 21, Parent = face })
+	local close = make("TextButton", { Name = "Close", Size = UDim2.fromOffset(40, 40), Position = UDim2.new(1, -16, 0, 14), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.creamDark, FontFace = TITLE_FONT, TextSize = 22, TextColor3 = C.ink, Text = "X", ZIndex = 21, Parent = face }, { corner(12) })
+	_ = nameLabel
+
+	-- 칭호 · 도감 · 환생 버튼을 이 창 아래로 옮긴다 (누르면 프로필 창은 닫고 그 창을 연다)
+	for i, holder in { titleHolder, indexHolder, rebirthHolder } do
+		holder.Parent = face
+		holder.AnchorPoint = Vector2.new(0, 1)
+		holder.Position = UDim2.new(0, 24 + (i - 1) * 136, 1, -20)
+		for _, d in holder:GetDescendants() do
+			if d:IsA("GuiObject") then
+				d.ZIndex = 22
+			end
+		end
+		holder.ZIndex = 21
+		local b = holder:FindFirstChild("Button", true) :: TextButton
+		b.MouseButton1Click:Connect(function()
+			profilePanelHolder.Visible = false
+		end)
+	end
+
+	local function fmtMult(m: number): string
+		local str = string.format("%.2f", m):gsub("0+$", ""):gsub("%.$", "")
+		return "×" .. str
+	end
+	local function refreshProfile()
+		if not state then
+			return
+		end
+		local t = Titles.byId[state.title or Titles.default] or Titles.byId[Titles.default]
+		titleLine.Text = T("칭호  ", "Title  ") .. string.format('<font color="#%s">%s</font>', t.color:ToHex(), T(t.name, t.nameEn))
+		local rebirthMult = Economy.rebirthMultiplier(state.rebirths or 0)
+		local index = Titles.indexBonus(state.found or {})
+		local pass = if ownsDouble then Passes.double.multiplier else 1
+		local parts = { T("환생 ", "Rebirth ") .. fmtMult(rebirthMult) }
+		table.insert(parts, T("도감 +", "Index +") .. math.floor(index * 100 + 0.5) .. "%")
+		if ownsDouble then
+			table.insert(parts, T("게임패스 ", "Pass ") .. fmtMult(pass))
+		end
+		multLine.Text = T("모든 수입 ", "All income ") .. '<font color="#E2402A">' .. fmtMult(rebirthMult * (1 + index) * pass) .. "</font>\n" .. table.concat(parts, "  ·  ")
+	end
+
+	profileButton.MouseButton1Click:Connect(function()
+		profilePanelHolder.Visible = not profilePanelHolder.Visible
+		if profilePanelHolder.Visible then
+			panelHolder.Visible = false
+			rebirthPanelHolder.Visible = false
+			titlePanelHolder.Visible = false
+			fitProfilePanel()
+			refreshProfile()
+		end
+		playSfx("tap", 0.05)
+	end)
+	close.MouseButton1Click:Connect(function()
+		profilePanelHolder.Visible = false
+		playSfx("tap", 0.05)
+	end)
+	Remotes.State.OnClientEvent:Connect(function()
+		task.defer(function()
+			if profilePanelHolder.Visible then
+				refreshProfile()
+			end
+		end)
+	end)
+end
 -- 꾸미는 동안은 아래 버튼 줄과 상점·창을 치워 화면을 넓게 쓴다
 local storeWasOpen = false
 player:GetAttributeChangedSignal("Decorating"):Connect(function()
@@ -2075,50 +2253,48 @@ player:GetAttributeChangedSignal("Decorating"):Connect(function()
 	elseif storeWasOpen and not compact then
 		setStoreOpen(true)
 	end
-	for _, holder in { toggleHolder, indexHolder, rebirthHolder, decorHolder, titleHolder } do
+	for _, holder in { toggleHolder, decorHolder, ui.shopHolder, ui.profileHolder } do
 		holder.Visible = not on
 	end
 	if on then
 		titlePanelHolder.Visible = false
+		ui.profilePanelHolder.Visible = false
 	end
-	passHolder.Visible = not on and Passes.double.id ~= 0
+	-- 2배 게임패스 버튼은 아직 안 샀을 때만 (산 뒤에는 프로필 창에 적용 중으로 보인다)
+	passHolder.Visible = not on and Passes.double.id ~= 0 and not ownsDouble
 end)
 
 -- 도감 버튼 자리: PC는 상점 버튼 왼쪽, 휴대폰은 상점 버튼 바로 아래
 local function placeIndexButton()
 	task.defer(function()
 		local s = if compact then 0.85 else 1
-		scaleOf(indexHolder).Scale = s
-		scaleOf(passHolder).Scale = s
-		scaleOf(rebirthHolder).Scale = s
-		scaleOf(decorHolder).Scale = s
-		scaleOf(titleHolder).Scale = s
-		local passShown = Passes.double.id ~= 0
+		-- 아래 버튼 줄: 프로필(칭호·도감·환생) · 가구 상점 · 꾸미기 · (2배 게임패스)
+		local profileHolder, shopHolder = ui.profileHolder, ui.shopHolder
+		for _, holder in { profileHolder, shopHolder, decorHolder, passHolder } do
+			scaleOf(holder).Scale = s
+		end
+		local passShown = Passes.double.id ~= 0 and not ownsDouble
 		if compact then
-			-- 칭호는 도감 오른쪽 옆 (왼쪽 줄이 더 길어지지 않게)
-			titleHolder.AnchorPoint = Vector2.new(0, 0.5)
-			titleHolder.Position = UDim2.new(0, 10 + 128 * s, 0.42, 50 * s)
+			-- 휴대폰: 왼쪽에 세로로
+			profileHolder.AnchorPoint = Vector2.new(0, 0.5)
+			profileHolder.Position = UDim2.new(0, 10, 0.42, 50 * s)
+			shopHolder.AnchorPoint = Vector2.new(0, 0.5)
+			shopHolder.Position = UDim2.new(0, 10, 0.42, 100 * s)
 			decorHolder.AnchorPoint = Vector2.new(0, 0.5)
-			decorHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 200 else 150) * s)
-			rebirthHolder.AnchorPoint = Vector2.new(0, 0.5)
-			rebirthHolder.Position = UDim2.new(0, 10, 0.42, (if passShown then 150 else 100) * s)
-			indexHolder.AnchorPoint = Vector2.new(0, 0.5)
-			indexHolder.Position = UDim2.new(0, 10, 0.42, 50 * s)
+			decorHolder.Position = UDim2.new(0, 10, 0.42, 150 * s)
 			passHolder.AnchorPoint = Vector2.new(0, 0.5)
-			passHolder.Position = UDim2.new(0, 10, 0.42, 100 * s)
+			passHolder.Position = UDim2.new(0, 10, 0.42, 200 * s)
 			carryBanner.Position = UDim2.new(0.5, 0, 0, toastTop)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 0)
 		else
-			indexHolder.AnchorPoint = Vector2.new(1, 1)
-			indexHolder.Position = UDim2.new(1, -144, 1, -12)
-			passHolder.AnchorPoint = Vector2.new(1, 1)
-			passHolder.Position = UDim2.new(1, -272, 1, -12)
-			rebirthHolder.AnchorPoint = Vector2.new(1, 1)
-			rebirthHolder.Position = UDim2.new(1, if passShown then -400 else -272, 1, -12)
+			profileHolder.AnchorPoint = Vector2.new(1, 1)
+			profileHolder.Position = UDim2.new(1, -144, 1, -12)
+			shopHolder.AnchorPoint = Vector2.new(1, 1)
+			shopHolder.Position = UDim2.new(1, -272, 1, -12)
 			decorHolder.AnchorPoint = Vector2.new(1, 1)
-			decorHolder.Position = UDim2.new(1, if passShown then -528 else -400, 1, -12)
-			titleHolder.AnchorPoint = Vector2.new(1, 1)
-			titleHolder.Position = UDim2.new(1, if passShown then -656 else -528, 1, -12)
+			decorHolder.Position = UDim2.new(1, -400, 1, -12)
+			passHolder.AnchorPoint = Vector2.new(1, 1)
+			passHolder.Position = UDim2.new(1, -528, 1, -12)
 			carryBanner.Position = UDim2.new(0.5, 0, 1, -170)
 			carryBanner.AnchorPoint = Vector2.new(0.5, 1)
 		end
@@ -2126,9 +2302,23 @@ local function placeIndexButton()
 		fitPanel()
 		fitRebirthPanel()
 		fitTitlePanel()
+		ui.fitProfilePanel()
 	end)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(placeIndexButton)
+-- 2배 게임패스를 사면 그 버튼이 빠지니 줄을 다시 놓는다
+do
+	local lastOwned = ownsDouble
+	Remotes.State.OnClientEvent:Connect(function()
+		task.defer(function()
+			if ownsDouble ~= lastOwned then
+				lastOwned = ownsDouble
+				passHolder.Visible = Passes.double.id ~= 0 and not ownsDouble and player:GetAttribute("Decorating") ~= true
+				placeIndexButton()
+			end
+		end)
+	end)
+end
 player:GetAttributeChangedSignal("DebugLayout"):Connect(placeIndexButton)
 placeIndexButton()
 

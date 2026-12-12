@@ -81,6 +81,7 @@ type Session = {
 	giftKey: string?, -- 마지막으로 상자를 떨어뜨린 차례 ("이벤트 시작:번호")
 	giftEvent: number?, -- 지금 참여 중인 가구 선물 시간 (시작 시각)
 	giftOpened: number, -- 이번 가구 선물 시간에 연 상자 수
+	indexDone: { sea: boolean, farm: boolean }?, -- 지난번 동기화 때 도감 완성 여부 (새로 완성되면 축하)
 }
 
 local sessions: { [Player]: Session } = {}
@@ -103,10 +104,10 @@ end
 local plazaGoldenTimer = 0
 local plazaGoldenUp = false
 
--- 게임패스 × 환생 배율 (모든 수입에 곱한다)
+-- 게임패스 × 환생 × 도감 완성 배율 (모든 수입에 곱한다)
 local function incomeMult(session: Session): number
 	local pass = if session.doubleIncome then Passes.double.multiplier else 1
-	return pass * Economy.rebirthMultiplier(session.state.rebirths)
+	return pass * Economy.rebirthMultiplier(session.state.rebirths) * (1 + Titles.indexBonus(session.state.found))
 end
 
 local function helpBoost(session: Session): number
@@ -179,6 +180,18 @@ end
 
 local function sync(player: Player, session: Session)
 	session.dirty = false
+	-- 도감을 방금 다 채웠으면 축하 (처음 들어왔을 때 이미 채워져 있던 건 알리지 않는다)
+	local found = session.state.found
+	local done = { sea = Titles.seaComplete(found), farm = Titles.farmComplete(found) }
+	local before = session.indexDone
+	if before then
+		for _, kind in { "sea", "farm" } do
+			if (done :: any)[kind] and not (before :: any)[kind] then
+				Remotes.Announce:FireClient(player, "indexComplete", { kind = kind })
+			end
+		end
+	end
+	session.indexDone = done
 	Remotes.State:FireClient(player, snapshot(session))
 	local stats = player:FindFirstChild("leaderstats")
 	if stats then
@@ -638,7 +651,7 @@ local function onPlayerAdded(player: Player)
 	Plots.refresh(plot, state.buildings, false, state.bestStages)
 	Plots.setRebirths(plot, state.rebirths)
 	Plots.setHearts(plot, state.hearts)
-	Decor.load(plot, state.decor)
+	Decor.load(plot, state.decor, state.decorBag)
 	sync(player, session)
 	task.spawn(refreshFriendBoosts)
 	-- 화면 스크립트가 준비될 시간을 조금 주고 알려 준다
@@ -771,7 +784,7 @@ local function onPlayerAdded(player: Player)
 				Plots.setRebirths(session.plot, 0)
 				Plots.setHearts(session.plot, 0)
 				updateRebirthTag(player, 0)
-				Decor.load(session.plot, session.state.decor)
+				Decor.load(session.plot, session.state.decor, session.state.decorBag)
 				sync(player, session)
 			end
 		end)
@@ -956,7 +969,7 @@ local function claimGolden(player: Player, session: Session, plaza: boolean)
 	sync(player, session)
 end
 
--- 내 부지의 빈 잔디 위 아무 곳 (평상·가게·건물 칸을 피해서 앞쪽 띠나 양옆)
+-- 내 부지의 빈 잔디 위 아무 곳 (평상·가게·건물 칸을 피해서 앞쪽 띠나 내 가게 양옆)
 -- 어느 쪽에 나타났는지도 돌려준다 (냄비를 보고 선 기준: +Z가 앞, -X가 오른쪽)
 local function randomPlotSpot(plot): (CFrame, string)
 	local x, z, where
@@ -964,7 +977,8 @@ local function randomPlotSpot(plot): (CFrame, string)
 		x, z, where = math.random(-38, 38), math.random(-54, -46), "entrance"
 	else
 		local side = if math.random() < 0.5 then -1 else 1
-		x, z, where = side * math.random(42, 52), math.random(-48, 44), if side < 0 then "right" else "left"
+		-- 건물 줄(z -14 뒤)은 피해서 내 가게 양옆 잔디에
+		x, z, where = side * math.random(20, 62), math.random(-54, -20), if side < 0 then "right" else "left"
 	end
 	return plot.origin * CFrame.new(x, 4, z), where
 end

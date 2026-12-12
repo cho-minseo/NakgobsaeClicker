@@ -1,5 +1,6 @@
--- 내 부지 꾸미기 (내 화면). 「꾸미기」 버튼이나 B키로 켠다.
--- 아래 줄에서 아이템을 고르면 반투명 미리보기가 마우스를 따라온다. 초록이면 놓을 수 있는 자리.
+-- 내 부지 꾸미기 · 가구 상점 (내 화면). 「꾸미기」 버튼이나 B키, 「가구 상점」 버튼으로 켠다.
+-- 가구 상점: 낙곱새로 가구를 사면 보관함에 들어간다.
+-- 꾸미기: 보관함 가구(와 산 꾸러미 가구)를 고르면 반투명 미리보기가 마우스를 따라온다. 초록이면 놓을 수 있는 자리.
 --  PC: 누르면 놓기, R 돌리기, X 치우기 모드, B 끝내기
 --  휴대폰: 땅을 톡 누르면 미리보기가 그 자리로, 「놓기」 버튼으로 놓는다. 치우기 모드에서는 누른 것을 치운다.
 local Players = game:GetService("Players")
@@ -28,6 +29,10 @@ local C = {
 	shadow = Color3.fromRGB(176, 140, 104),
 	ok = Color3.fromRGB(90, 200, 90),
 	bad = Color3.fromRGB(230, 60, 50),
+	-- 꾸러미(로벅스) 가구는 금빛으로 구분한다
+	gold = Color3.fromRGB(255, 232, 176),
+	goldDark = Color3.fromRGB(214, 130, 20),
+	goldInk = Color3.fromRGB(150, 84, 0),
 }
 local TITLE_FONT = Font.new("rbxasset://fonts/families/FredokaOne.json")
 local BODY_FONT = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Bold)
@@ -70,7 +75,8 @@ end
 -- ---------------------------------------------------------------- 상태
 local state = nil -- 서버가 보낸 내 진행 (낙곱새, 환생, 도감, 꾸미기 목록)
 local decorating = false
-local category = "nature"
+local mode = "place" -- "place" 꾸미기 · "shop" 가구 상점
+local category = "bag"
 local selected: string? = nil
 local selectedFromBag = false -- 고른 것이 보관함 가구인지 (놓을 때 값을 안 낸다)
 local soldText: string? = nil -- 방금 판 금액 (아래 줄에 잠깐 보여 준다)
@@ -106,7 +112,7 @@ local gui = make("ScreenGui", {
 	Parent = player:WaitForChild("PlayerGui"),
 })
 
-local BAR_W, BAR_H = 780, 188
+local BAR_W, BAR_H = 800, 214
 local barHolder = make("Frame", {
 	Name = "Bar",
 	Size = UDim2.fromOffset(BAR_W, BAR_H),
@@ -120,7 +126,7 @@ local bar = make("Frame", { Name = "Face", Size = UDim2.new(1, 0, 1, -6), Backgr
 make("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10), PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12), Parent = bar })
 
 -- 위 줄: 분류 탭 (왼쪽) · 도구 (오른쪽)
-local tabsRow = make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(0.6, 0, 0, 32), Parent = bar })
+local tabsRow = make("Frame", { Name = "Tabs", BackgroundTransparency = 1, Size = UDim2.new(0.6, 0, 0, 36), Parent = bar })
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = tabsRow })
 local tabButtons: { [string]: TextButton } = {}
 -- 꾸러미 탭(로벅스)은 게임패스 번호가 정해져야 보인다 (Studio에서는 늘 보임)
@@ -131,29 +137,41 @@ local function bundleShown(passName: string?): boolean
 	local pass = (Passes :: any)[passName]
 	return pass ~= nil and (pass.id ~= 0 or RunService:IsStudio())
 end
+local bundleTab: { [string]: boolean } = {}
 for k, cat in DecorData.categories do
 	if bundleShown((cat :: any).pass) then
-		tabButtons[cat.id] = button({ Name = "Tab_" .. cat.id, Size = UDim2.fromOffset(68, 32), Text = T(cat.name, cat.nameEn), TextSize = 13, LayoutOrder = k, Parent = tabsRow })
+		tabButtons[cat.id] = button({ Name = "Tab_" .. cat.id, Size = UDim2.fromOffset(80, 36), Text = T(cat.name, cat.nameEn), TextSize = 15, LayoutOrder = k + 1, Parent = tabsRow })
+		bundleTab[cat.id] = (cat :: any).pass ~= nil
 	end
 end
--- 보관함: 가구 선물로 받은 가구 (공짜로 놓거나 낙곱새로 판다)
+-- 보관함: 상점에서 산 가구 · 가구 선물로 받은 가구 (꾸미기 맨 앞 탭)
 local BAG = "bag"
-tabButtons[BAG] = button({ Name = "Tab_bag", Size = UDim2.fromOffset(68, 32), Text = T("보관함", "Storage"), TextSize = 13, LayoutOrder = #DecorData.categories + 1, Parent = tabsRow })
+tabButtons[BAG] = button({ Name = "Tab_bag", Size = UDim2.fromOffset(80, 36), Text = T("보관함", "Storage"), TextSize = 15, LayoutOrder = 1, Parent = tabsRow })
 
-local toolsRow = make("Frame", { Name = "Tools", BackgroundTransparency = 1, Size = UDim2.new(0.4, 0, 0, 32), Position = UDim2.fromScale(1, 0), AnchorPoint = Vector2.new(1, 0), Parent = bar })
+-- 탭이 이 모드에서 보이는지 (꾸미기: 보관함 + 꾸러미 · 상점: 일반 분류 + 꾸러미)
+local function tabInMode(id: string): boolean
+	if id == BAG then
+		return mode == "place"
+	end
+	return mode == "shop" or bundleTab[id] == true
+end
+
+local toolsRow = make("Frame", { Name = "Tools", BackgroundTransparency = 1, Size = UDim2.new(0.4, 0, 0, 36), Position = UDim2.fromScale(1, 0), AnchorPoint = Vector2.new(1, 0), Parent = bar })
 make("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, Parent = toolsRow })
-local placeButton = button({ Name = "Place", Size = UDim2.fromOffset(78, 32), Text = T("놓기", "Place"), LayoutOrder = 1, Parent = toolsRow })
+local placeButton = button({ Name = "Place", Size = UDim2.fromOffset(70, 36), Text = T("놓기", "Place"), LayoutOrder = 1, Parent = toolsRow })
 placeButton.Visible = touchMode
-local rotateButton = button({ Name = "Rotate", Size = UDim2.fromOffset(92, 32), Text = if touchMode then T("돌리기", "Rotate") else T("돌리기 R", "Rotate R"), LayoutOrder = 2, Parent = toolsRow })
-local removeButton = button({ Name = "Remove", Size = UDim2.fromOffset(92, 32), Text = if touchMode then T("치우기", "Remove") else T("치우기 X", "Remove X"), LayoutOrder = 3, Parent = toolsRow })
-local doneButton = button({ Name = "Done", Size = UDim2.fromOffset(92, 32), Text = if touchMode then T("끝내기", "Done") else T("끝내기 B", "Done B"), LayoutOrder = 4, Parent = toolsRow })
+local rotateButton = button({ Name = "Rotate", Size = UDim2.fromOffset(84, 36), Text = if touchMode then T("돌리기", "Rotate") else T("돌리기 R", "Rotate R"), LayoutOrder = 2, Parent = toolsRow })
+local removeButton = button({ Name = "Remove", Size = UDim2.fromOffset(84, 36), Text = if touchMode then T("치우기", "Remove") else T("치우기 X", "Remove X"), LayoutOrder = 3, Parent = toolsRow })
+-- 꾸미기 <-> 가구 상점 오가기
+local switchButton = button({ Name = "Switch", Size = UDim2.fromOffset(84, 36), Text = "", LayoutOrder = 4, Parent = toolsRow })
+local doneButton = button({ Name = "Done", Size = UDim2.fromOffset(84, 36), Text = if touchMode then T("끝내기", "Done") else T("끝내기 B", "Done B"), LayoutOrder = 5, Parent = toolsRow })
 
 -- 가운데: 아이템 카드 (옆으로 넘긴다)
 local cards = make("ScrollingFrame", {
 	Name = "Items",
 	BackgroundTransparency = 1,
-	Size = UDim2.new(1, 0, 0, 96),
-	Position = UDim2.fromOffset(0, 40),
+	Size = UDim2.new(1, 0, 0, 114),
+	Position = UDim2.fromOffset(0, 44),
 	CanvasSize = UDim2.new(),
 	AutomaticCanvasSize = Enum.AutomaticSize.X,
 	ScrollingDirection = Enum.ScrollingDirection.X,
@@ -173,7 +191,7 @@ local hint = make("TextLabel", {
 	Position = UDim2.new(0, 0, 1, 0),
 	AnchorPoint = Vector2.new(0, 1),
 	FontFace = BODY_FONT,
-	TextSize = 14,
+	TextSize = 15,
 	TextColor3 = C.inkSoft,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	RichText = true,
@@ -181,7 +199,7 @@ local hint = make("TextLabel", {
 	Parent = bar,
 })
 
-type Card = { button: TextButton, stroke: UIStroke, price: TextLabel, item: DecorData.Item, sell: TextButton? }
+type Card = { button: TextButton, stroke: UIStroke, edge: UIStroke, price: TextLabel, info: TextLabel, item: DecorData.Item, sell: TextButton? }
 
 local function bagCount(id: string): number
 	return if state and state.decorBag then (state.decorBag[id] or 0) else 0
@@ -227,22 +245,31 @@ local function refreshCards()
 			c.button.BackgroundColor3 = C.cream
 			c.price.Text = string.format('<font color="#%s">%s</font>  ×%d', rarity.color:ToHex(), T(rarity.name, rarity.nameEn), bagCount(it.id))
 			c.price.TextColor3 = C.ink
-			c.sell.Text = T("팔기 +", "Sell +") .. Format.number(DecorData.sellValue(it, if state then state.sellBase or 0 else 0), true)
+			c.sell.Text = T("팔기 +", "Sell +") .. Format.number(DecorData.sellValue(it), true)
 			continue
 		end
 		local unlocked, need = unlockedOf(it)
-		c.button.BackgroundColor3 = if unlocked then C.cream else C.creamDark
 		local passName = it.unlock and it.unlock.pass
-		if not unlocked and passName then
-			-- 꾸러미 가구: 눌러서 꾸러미를 산다
-			c.price.Text = T("꾸러미 ", "Bundle ") .. tostring(((Passes :: any)[passName] or { price = 0 }).price) .. " R$"
-			c.price.TextColor3 = Color3.fromRGB(196, 120, 0)
-		elseif not unlocked then
+		if passName then
+			-- 꾸러미 가구: 금빛 카드
+			c.button.BackgroundColor3 = C.gold
+			c.edge.Color = C.goldDark
+			if not unlocked then
+				c.price.Text = T("꾸러미 ", "Bundle ") .. tostring(((Passes :: any)[passName] or { price = 0 }).price) .. " R$"
+			elseif mode == "shop" then
+				c.price.Text = T("가짐 · 꾸미기에서 놓기", "Owned · place it")
+			else
+				c.price.Text = T("공짜로 놓기", "Place free")
+			end
+			c.price.TextColor3 = C.goldInk
+			continue
+		end
+		local have = bagCount(it.id)
+		c.info.Text = string.format(T("%d×%d칸", "%d×%d"), it.w, it.d) .. (if have > 0 then T("  ·  가짐 ", "  ·  have ") .. have else "")
+		c.button.BackgroundColor3 = if unlocked then C.cream else C.creamDark
+		if not unlocked then
 			c.price.Text = need
 			c.price.TextColor3 = C.inkSoft
-		elseif it.cost == 0 then
-			c.price.Text = T("꾸러미 · 공짜로 놓기", "Bundle · free")
-			c.price.TextColor3 = C.red
 		else
 			c.price.Text = Format.number(it.cost) .. " " .. T("낙곱새", "stew")
 			-- 살 수 있을 때만 고추장 빨강
@@ -250,9 +277,21 @@ local function refreshCards()
 		end
 	end
 	for id, b in tabButtons do
-		b.BackgroundColor3 = if id == category then C.red else C.creamDark
-		b.TextColor3 = if id == category then C.cream else C.ink
+		b.Visible = tabInMode(id)
+		local on = id == category
+		if bundleTab[id] then
+			b.BackgroundColor3 = if on then C.goldDark else C.gold
+			b.TextColor3 = if on then C.cream else C.goldInk
+		else
+			b.BackgroundColor3 = if on then C.red else C.creamDark
+			b.TextColor3 = if on then C.cream else C.ink
+		end
 	end
+	local shop = mode == "shop"
+	rotateButton.Visible = not shop
+	removeButton.Visible = not shop
+	placeButton.Visible = touchMode and not shop
+	switchButton.Text = if shop then T("꾸미기", "Decorate") else T("가구 상점", "Shop")
 	removeButton.BackgroundColor3 = if removing then C.red else C.creamDark
 	removeButton.TextColor3 = if removing then C.cream else C.ink
 	placeButton.BackgroundColor3 = if currentValid and not removing then C.red else C.creamDark
@@ -262,17 +301,17 @@ local function refreshCards()
 	local count = string.format("%d/%d", decorCount(), DecorData.MaxItems)
 	local line
 	if removing then
-		line = if touchMode then T("치울 것을 누르면 절반을 돌려받아요", "Tap an item to remove it (50% back)") else T("치울 것을 누르면 절반을 돌려받아요", "Click an item to remove it (50% back)")
+		line = if touchMode then T("치울 것을 누르면 보관함으로 돌아가요", "Tap an item to put it back in storage") else T("치울 것을 누르면 보관함으로 돌아가요", "Click an item to put it back in storage")
 	elseif soldText then
 		line = soldText
-	elseif selected and selectedFromBag then
-		line = T("보관함 가구는 공짜로 놓아요 · ", "Storage items are free to place · ") .. (if touchMode then T("땅을 눌러 자리를 고르고 「놓기」", "Tap the ground, then Place") else T("초록일 때 누르면 놓아요 · R 돌리기", "Click when green · R rotate"))
-	elseif category == BAG then
-		line = T("가구 선물로 받은 가구예요 · 눌러서 놓거나 팔아요", "Gifts you got · pick one to place, or sell it")
+	elseif shop then
+		line = T("사면 보관함에 들어가요 · 「꾸미기」에서 놓아요", "Bought items go to storage · place them in Decorate")
 	elseif selected then
 		line = if touchMode then T("땅을 눌러 자리를 고르고 「놓기」", "Tap the ground, then Place") else T("초록일 때 누르면 놓아요 · R 돌리기", "Click when green to place · R rotate")
+	elseif category == BAG then
+		line = T("가진 가구를 골라 놓아요 · 팔면 상점 값의 절반", "Pick one to place · sells for half price")
 	else
-		line = T("아래에서 아이템을 골라요 · 내 부지 빈 잔디에만 놓을 수 있어요", "Pick an item · place it on empty grass in your plot")
+		line = T("꾸러미 가구는 몇 개든 공짜로 놓아요", "Bundle items are free to place, any number")
 	end
 	hint.Text = line .. '   ·   <font color="#3A2418">' .. T("가진 낙곱새 ", "Stew ") .. cookies .. '</font>   ·   ' .. T("꾸민 것 ", "Placed ") .. count
 end
@@ -289,34 +328,39 @@ local function buildCards()
 	local inBag = category == BAG
 	builtBag = bagSignature()
 	if inBag and builtBag == "" then
-		emptyLabel = make("TextLabel", { Name = "Empty", BackgroundTransparency = 1, Size = UDim2.fromOffset(560, 86), FontFace = BODY_FONT, TextSize = 15, TextColor3 = C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, Text = T("아직 비어 있어요. 15분마다 열리는 가구 선물 시간에 상자를 열면 여기 모여요.", "Empty for now. Open gift boxes during furniture gift time (every 15 min) to fill it."), Parent = cards })
+		emptyLabel = make("TextLabel", { Name = "Empty", BackgroundTransparency = 1, Size = UDim2.fromOffset(600, 100), FontFace = BODY_FONT, TextSize = 16, TextColor3 = C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = true, Text = T("아직 비어 있어요. 「가구 상점」에서 사거나, 15분마다 열리는 가구 선물 시간에 상자를 열면 여기 모여요.", "Empty for now. Buy furniture in the Shop, or open gift boxes during furniture gift time (every 15 min)."), Parent = cards })
 	end
 	local order = 0
 	for _, it in DecorData.items do
 		if (inBag and bagCount(it.id) <= 0) or (not inBag and it.category ~= category) then
 			continue
 		end
+		local bundle = DecorData.isBundle(it)
 		order += 1
 		local b = make("TextButton", {
 			Name = it.id,
-			Size = UDim2.fromOffset(132, 86),
+			Size = UDim2.fromOffset(150, 104),
 			BackgroundColor3 = C.cream,
 			Text = "",
 			AutoButtonColor = false,
 			LayoutOrder = order,
 			Parent = cards,
 		}, { corner(12) })
-		make("UIStroke", { Color = C.shadow, Thickness = 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Name = "Edge", Parent = b })
+		local edge = make("UIStroke", { Color = C.shadow, Thickness = if bundle then 2.5 else 1.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Name = "Edge", Parent = b })
 		local stroke = make("UIStroke", { Color = C.red, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = false, Parent = b })
-		make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 26), Position = UDim2.fromOffset(8, 8), FontFace = BODY_FONT, TextSize = 16, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Left, TextScaled = false, TextTruncate = Enum.TextTruncate.AtEnd, Text = T(it.name, it.nameEn), Parent = b })
-		make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 18), Position = UDim2.fromOffset(8, 34), Visible = not inBag, FontFace = BODY_FONT, TextSize = 12, TextColor3 = C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, Text = string.format(T("%d×%d칸", "%d×%d"), it.w, it.d), Parent = b })
-		local price = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 56), FontFace = BODY_FONT, TextSize = 14, TextColor3 = C.red, TextXAlignment = Enum.TextXAlignment.Left, RichText = true, Text = "", Parent = b })
+		make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 28), Position = UDim2.fromOffset(8, 8), FontFace = BODY_FONT, TextSize = 18, TextColor3 = C.ink, TextXAlignment = Enum.TextXAlignment.Left, TextScaled = false, TextTruncate = Enum.TextTruncate.AtEnd, Text = T(it.name, it.nameEn), Parent = b })
+		if bundle then
+			-- 꾸러미 표: 오른쪽 위 작은 금빛 띠
+			make("TextLabel", { Name = "Badge", Size = UDim2.fromOffset(46, 20), Position = UDim2.new(1, -6, 0, 6), AnchorPoint = Vector2.new(1, 0), BackgroundColor3 = C.goldDark, FontFace = BODY_FONT, TextSize = 12, TextColor3 = C.cream, Text = T("꾸러미", "Bundle"), Parent = b }, { corner(6) })
+		end
+		local info = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 20), Position = UDim2.fromOffset(8, 40), Visible = not inBag, FontFace = BODY_FONT, TextSize = 14, TextColor3 = if bundle then C.goldInk else C.inkSoft, TextXAlignment = Enum.TextXAlignment.Left, Text = string.format(T("%d×%d칸", "%d×%d"), it.w, it.d), Parent = b })
+		local price = make("TextLabel", { BackgroundTransparency = 1, Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 68), FontFace = BODY_FONT, TextSize = 16, TextColor3 = C.red, TextXAlignment = Enum.TextXAlignment.Left, RichText = true, Text = "", Parent = b })
 		local sell: TextButton? = nil
 		if inBag then
 			-- 보관함 카드: 둘째 줄에 등급·개수, 아래에 팔기(1개) · 모두(전부) 버튼
-			price.Position = UDim2.fromOffset(8, 32)
-			sell = make("TextButton", { Name = "Sell", Size = UDim2.fromOffset(78, 24), Position = UDim2.fromOffset(8, 56), BackgroundColor3 = C.red, FontFace = BODY_FONT, TextSize = 12, TextColor3 = C.cream, Text = "", AutoButtonColor = true, Parent = b }, { corner(8) })
-			local all = make("TextButton", { Name = "SellAll", Size = UDim2.fromOffset(34, 24), Position = UDim2.fromOffset(90, 56), BackgroundColor3 = C.redDark, FontFace = BODY_FONT, TextSize = 12, TextColor3 = C.cream, Text = T("모두", "All"), AutoButtonColor = true, Parent = b }, { corner(8) })
+			price.Position = UDim2.fromOffset(8, 40)
+			sell = make("TextButton", { Name = "Sell", Size = UDim2.fromOffset(88, 28), Position = UDim2.fromOffset(8, 68), BackgroundColor3 = C.red, FontFace = BODY_FONT, TextSize = 13, TextColor3 = C.cream, Text = "", AutoButtonColor = true, Parent = b }, { corner(8) })
+			local all = make("TextButton", { Name = "SellAll", Size = UDim2.fromOffset(42, 28), Position = UDim2.fromOffset(100, 68), BackgroundColor3 = C.redDark, FontFace = BODY_FONT, TextSize = 13, TextColor3 = C.cream, Text = T("모두", "All"), AutoButtonColor = true, Parent = b }, { corner(8) })
 			;(sell :: TextButton).MouseButton1Click:Connect(function()
 				Remotes.Decor:FireServer("sell", it.id, 1)
 			end)
@@ -324,7 +368,7 @@ local function buildCards()
 				Remotes.Decor:FireServer("sell", it.id, "all")
 			end)
 		end
-		local card: Card = { button = b, stroke = stroke, price = price, item = it, sell = sell }
+		local card: Card = { button = b, stroke = stroke, edge = edge, price = price, info = info, item = it, sell = sell }
 		table.insert(cardList, card)
 	end
 	cards.CanvasPosition = Vector2.zero
@@ -458,25 +502,48 @@ local function updateHover()
 end
 
 -- ---------------------------------------------------------------- 동작
+local function showNote(textValue: string, seconds: number)
+	soldSerial += 1
+	local serial = soldSerial
+	soldText = textValue
+	refreshCards()
+	task.delay(seconds, function()
+		if soldSerial == serial then
+			soldText = nil
+			refreshCards()
+		end
+	end)
+end
+
+local setMode: (string, string?) -> ()
+
 local function chooseItem(id: string)
 	local it = DecorData.byId[id]
 	local fromBag = category == BAG
+	if it and mode == "shop" and not DecorData.isBundle(it) then
+		-- 가구 상점: 하나 사서 보관함에 넣는다
+		local ok, need = unlockedOf(it)
+		if not ok then
+			showNote(need, 2)
+		elseif not canAfford(it) then
+			showNote(T("낙곱새가 모자라요", "Not enough stew"), 2)
+		else
+			Remotes.Decor:FireServer("buy", id)
+		end
+		return
+	end
+	if it and mode == "shop" and DecorData.isBundle(it) and unlockedOf(it) then
+		-- 이미 산 꾸러미: 꾸미기의 그 탭으로
+		setMode("place", it.category)
+		return
+	end
 	if it and not fromBag and not unlockedOf(it) and it.unlock and it.unlock.pass then
 		-- 아직 안 산 꾸러미 가구: 꾸러미(게임패스) 사기
 		local pass = (Passes :: any)[it.unlock.pass]
 		if pass and pass.id ~= 0 then
 			MarketplaceService:PromptGamePassPurchase(player, pass.id)
 		else
-			soldSerial += 1
-			local serial = soldSerial
-			soldText = T("꾸러미 게임패스 번호가 아직 없어요 (Passes.luau)", "Bundle pass id not set yet (Passes.luau)")
-			refreshCards()
-			task.delay(3, function()
-				if soldSerial == serial then
-					soldText = nil
-					refreshCards()
-				end
-			end)
+			showNote(T("꾸러미 게임패스 번호가 아직 없어요 (Passes.luau)", "Bundle pass id not set yet (Passes.luau)"), 3)
 		end
 		return
 	end
@@ -515,7 +582,7 @@ local function act()
 			Remotes.Decor:FireServer("remove", hoverKey)
 		end
 	elseif current and currentValid then
-		Remotes.Decor:FireServer("place", current.id, current.x, current.z, current.r, selectedFromBag)
+		Remotes.Decor:FireServer("place", current.id, current.x, current.z, current.r)
 	end
 end
 
@@ -545,6 +612,8 @@ local function setDecorating(on: boolean)
 	decorating = on
 	gui.Enabled = on
 	if on then
+		mode = if player:GetAttribute("DecorMode") == "shop" then "shop" else "place"
+		category = if mode == "shop" then DecorData.categories[1].id else BAG
 		fitBar()
 		buildCards()
 		refreshCards()
@@ -559,6 +628,27 @@ local function setDecorating(on: boolean)
 		player:SetAttribute("Decorating", on)
 	end
 end
+
+-- 열린 채로 꾸미기 <-> 상점 바꾸기 (cat: 그 모드에서 열 탭)
+setMode = function(newMode: string, cat: string?)
+	mode = newMode
+	player:SetAttribute("DecorMode", newMode)
+	category = cat or (if newMode == "shop" then DecorData.categories[1].id else BAG)
+	selected = nil
+	removing = false
+	clearGhost()
+	buildCards()
+	refreshCards()
+end
+switchButton.MouseButton1Click:Connect(function()
+	setMode(if mode == "shop" then "place" else "shop")
+end)
+player:GetAttributeChangedSignal("DecorMode"):Connect(function()
+	local want = if player:GetAttribute("DecorMode") == "shop" then "shop" else "place"
+	if decorating and want ~= mode then
+		setMode(want)
+	end
+end)
 
 player:GetAttributeChangedSignal("Decorating"):Connect(function()
 	setDecorating(player:GetAttribute("Decorating") == true)
@@ -597,10 +687,16 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.B then
+		if not decorating then
+			player:SetAttribute("DecorMode", "place")
+		end
 		setDecorating(not decorating)
 		return
 	end
 	if not decorating then
+		return
+	end
+	if mode == "shop" then
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.R then
@@ -652,24 +748,16 @@ end)
 Remotes.Purchased.OnClientEvent:Connect(function(kind, detail, fromBag)
 	if kind == "decor" and state and current then
 		table.insert(state.decor, current)
-		if fromBag then
-			if state.decorBag then
-				state.decorBag[current.id] = math.max(0, (state.decorBag[current.id] or 0) - 1)
-			end
-		else
-			state.cookies -= (DecorData.byId[current.id] or { cost = 0 }).cost
+		if fromBag and state.decorBag then
+			state.decorBag[current.id] = math.max(0, (state.decorBag[current.id] or 0) - 1)
 		end
 		refreshCards()
+	elseif kind == "decorBought" and typeof(detail) == "string" then
+		local it = DecorData.byId[detail]
+		if it then
+			showNote('<font color="#E2402A">' .. T(it.name, it.nameEn) .. "</font> " .. T("보관함에 넣었어요 · 「꾸미기」에서 놓아요", "added to storage · place it in Decorate"), 2.5)
+		end
 	elseif kind == "decorSold" and typeof(detail) == "number" then
-		soldSerial += 1
-		local serial = soldSerial
-		soldText = '<font color="#E2402A">+' .. Format.number(detail, true) .. "</font> " .. T("낙곱새로 팔았어요", "stew from the sale")
-		refreshCards()
-		task.delay(2.5, function()
-			if soldSerial == serial then
-				soldText = nil
-				refreshCards()
-			end
-		end)
+		showNote('<font color="#E2402A">+' .. Format.number(detail, true) .. "</font> " .. T("낙곱새로 팔았어요", "stew from the sale"), 2.5)
 	end
 end)
